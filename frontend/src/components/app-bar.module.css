@@ -1,0 +1,262 @@
+/* ── App bar — window chrome ──────────────────────────────────────────
+   Colors and spacing follow sample.html & DESIGN.md:
+   - Light Background: #ffffff (surface-container-lowest)
+   - Dark Background: #141517 (Obsidian Velvet chrome)
+   - Border: rgba(217, 194, 186, 0.35) / rgba(255, 255, 255, 0.08)
+   - Text: #191c1f / #dcd7ce
+   - Secondary / icon: #53433e / #a89f91
+   - Hover fill: #eceef2 / rgba(255, 255, 255, 0.08)
+   - Pill Toolbar Icon Buttons: 34×34 px, 500 ms tooltip delay
+   - Floating HUD (Level 2) elevation for menu popup
+   - Typography: Hanken Grotesk (ui-body-medium / ui-label)
+   ──────────────────────────────────────────────────────────────────── */
+
+.appBar {
+  --bar-bg: #ffffff;
+  --bar-border: rgba(217, 194, 186, 0.35);
+  --bar-text: #191c1f;
+  --bar-icon: #53433e;
+  --bar-hover: #eceef2;
+  --bar-separator: rgba(217, 194, 186, 0.45);
+
+  display: flex;
+  align-items: center;
+  height: 44px;
+  background: var(--bar-bg);
+  border-bottom: 1px solid var(--bar-border);
+  user-select: none;
+  --wails-draggable: drag;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+:global([data-theme="dark"]) .appBar,
+:global(.dark) .appBar {
+  --bar-bg: #141517;
+  --bar-border: rgba(255, 255, 255, 0.08);
+  --bar-text: #dcd7ce;
+  --bar-icon: #a89f91;
+  --bar-hover: rgba(255, 255, 255, 0.08);
+  --bar-separator: rgba(255, 255, 255, 0.12);
+}
+
+/* Regions */
+
+.start,
+.end {
+  display: flex;
+  align-items: center;
+  --wails-draggable: no-drag;
+}
+
+.start {
+  padding-left: 2px;
+}
+
+.center {
+  flex: 1;
+  height: 100%;
+}
+
+.end {
+  padding-right: 2px;
+}
+
+/* Title */
+
+.title {
+  margin-inline: 8px;
+  text-align: left;
+  font-family: 'Hanken Grotesk', sans-serif; /* ui-body-medium */
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: 0.02em;
+  color: var(--bar-text);
+  transition: color 0.2s ease;
+}
+
+/* Menu trigger (Toolbar Icon Button — 36×36 px) */
+
+.menuTrigger {
+  background: none;
+  border: none;
+  color: var(--bar-icon);
+  cursor: pointer;
+  width: 36px;
+  height: 36px;
+  border-radius: 0.25rem;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.menuTrigger:hover {
+  background: var(--bar-hover);
+  color: var(--bar-text);
+}
+
+/* Actions cluster (Toolbar Icon Buttons) */
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 4px;
+}
+
+.actionBtn {
+  background: none;
+  border: none;
+  color: var(--bar-icon);
+  cursor: pointer;
+  width: 34px;
+  height: 34px;
+  border-radius: 0.25rem; /* 4 px — Standard UI */
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.actionBtn:hover {
+  background: var(--bar-hover);
+  color: var(--bar-text);
+}
+
+/* Divider separator between actions and window controls */
+
+.separator {
+  width: 1px;
+  height: 18px;
+  background: var(--bar-separator);
+  margin: 0 4px;
+}
+
+/* Menu popup (Level 2 — Floating HUD) */
+
+.menuPopup {
+  background: #ffffff; /* surface-container-lowest */
+  border: 1px solid rgba(217, 194, 186, 0.45);
+  border-radius: 0.5rem; /* 8 px — Floating Controls & Cards */
+  padding: 4px;
+  min-width: 180px;
+  box-shadow:
+    0 2px 4px rgba(36, 39, 42, 0.04),
+    0 8px 24px rgba(36, 39, 42, 0.08); /* Level 2 elevation */
+}
+
+:global([data-theme="dark"]) .menuPopup,
+:global(.dark) .menuPopup {
+  background: #1c1e21;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+}
+
+/* Menu items */
+
+.menuItem {
+  padding: 8px 14px;
+  cursor: pointer;
+  border-radius: 0.25rem; /* 4 px — Standard UI */
+  font-family: 'Hanken Grotesk', sans-serif; /* ui-body */
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  color: #191c1f;
+  outline: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+:global([data-theme="dark"]) .menuItem,
+:global(.dark) .menuItem {
+  color: #dcd7ce;
+}
+
+.menuItem:hover,
+.menuItem[data-highlighted] {
+  background: #eceef2; /* surface-container */
+}
+
+:global([data-theme="dark"]) .menuItem:hover,
+:global([data-theme="dark"]) .menuItem[data-highlighted],
+:global(.dark) .menuItem:hover,
+:global(.dark) .menuItem[data-highlighted] {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.menuSeparator {
+  height: 1px;
+  background-color: rgba(217, 194, 186, 0.45);
+  margin: 4px 0;
+}
+
+:global([data-theme="dark"]) .menuSeparator,
+:global(.dark) .menuSeparator {
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+/* Window control buttons */
+
+.windowBtn {
+  background: none;
+  border: none;
+  color: var(--bar-icon);
+  width: 46px;
+  height: 44px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.windowBtn:hover {
+  background: var(--bar-hover);
+  color: var(--bar-text);
+}
+
+/* ── Close button override ───────────────────────────────────────────── */
+
+.closeBtn:hover {
+  background: #ba1a1a; /* error */
+  color: #ffffff;
+}
+
+/* ── Tooltip ─────────────────────────────────────────────────────────── */
+
+.tooltip {
+  background: #2e3134; /* inverse-surface */
+  color: #eff1f5; /* inverse-on-surface */
+  font-family: 'Hanken Grotesk', sans-serif; /* ui-label */
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  padding: 4px 8px;
+  border-radius: 0.25rem; /* 4 px — Standard UI */
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+:global([data-theme="dark"]) .tooltip,
+:global(.dark) .tooltip {
+  background: #2e3134;
+  color: #eff1f5;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}

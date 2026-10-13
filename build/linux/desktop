@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=My Product
+Comment=A theia-reader application
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/theia-reader.exe %u
+Terminal=false
+Type=Application
+Icon=theia-reader.exe
+Categories=Utility;
+StartupWMClass=theia-reader.exe
+
+ 
