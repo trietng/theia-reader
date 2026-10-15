@@ -2,9 +2,7 @@ import { Events, Window } from "@wailsio/runtime";
 import { Menu } from "@base-ui/react/menu";
 import { Tooltip } from "@base-ui/react/tooltip";
 import {
-  ExpandIcon,
   MaximizeIcon,
-  MenuIcon,
   Minimize2Icon,
   MinimizeIcon,
   MinusIcon,
@@ -122,39 +120,49 @@ export function AppBar() {
   };
 
   return (
-    <div className={styles.appBar}>
-      <div className={styles.start}>
-        <Menubar className={styles.menuBar}>
+    <div className={styles.AppBar}>
+      <div className={styles.Start}>
+        <div className={styles.AppIcon}>
+          <img
+            src="/theia.svg" 
+            alt="app icon" 
+            width={24} 
+            height={24} 
+            loading="lazy" 
+            decoding="async" 
+          />
+        </div>
+        <Menubar className={styles.MenuBar}>
           <Menu.Root>
-            <Menu.Trigger className={styles.menuTrigger}>File</Menu.Trigger>
+            <Menu.Trigger className={styles.MenuTrigger}>File</Menu.Trigger>
             <Menu.Portal>
               <Menu.Positioner sideOffset={4}>
-                <Menu.Popup className={styles.menuPopup}>
-                  <Menu.Item className={styles.menuItem} onClick={() => {}}>
+                <Menu.Popup className={styles.MenuPopup}>
+                  <Menu.Item className={styles.MenuItem} onClick={() => {}}>
                     Open
                   </Menu.Item>
-                  <Menu.Item className={styles.menuItem} onClick={() => {}}>
+                  <Menu.Item className={styles.MenuItem} onClick={() => {}}>
                     Save
                   </Menu.Item>
 
                   <Menu.SubmenuRoot>
-                    <Menu.SubmenuTrigger className={styles.menuItem}>
+                    <Menu.SubmenuTrigger className={styles.MenuItem}>
                       Export
                     </Menu.SubmenuTrigger>
                     <Menu.Portal>
                       <Menu.Positioner
-                        className={styles.menuPositioner}
+                        className={styles.MenuPositioner}
                         sideOffset={-4}
                         alignOffset={-4}
                       >
-                        <Menu.Popup className={styles.menuPopup}>
-                          <Menu.Item className={styles.menuItem} onClick={() => {}}>
+                        <Menu.Popup className={styles.MenuPopup}>
+                          <Menu.Item className={styles.MenuItem} onClick={() => {}}>
                             PDF
                           </Menu.Item>
-                          <Menu.Item className={styles.menuItem} onClick={() => {}}>
+                          <Menu.Item className={styles.MenuItem} onClick={() => {}}>
                             PNG
                           </Menu.Item>
-                          <Menu.Item className={styles.menuItem} onClick={() => {}}>
+                          <Menu.Item className={styles.MenuItem} onClick={() => {}}>
                             SVG
                           </Menu.Item>
                         </Menu.Popup>
@@ -162,8 +170,9 @@ export function AppBar() {
                     </Menu.Portal>
                   </Menu.SubmenuRoot>
 
-                  <Menu.Separator className={styles.menuSeparator} />
-                  <Menu.Item className={styles.menuItem} onClick={() => closeWindow()}>
+                  <Menu.Separator className={styles.MenuSeparator} />
+                  
+                  <Menu.Item className={styles.MenuItem} onClick={() => closeWindow()}>
                     Exit
                   </Menu.Item>
                 </Menu.Popup>
@@ -174,20 +183,20 @@ export function AppBar() {
       </div>
 
       <div
-        className={styles.center}
+        className={styles.Center}
         onDoubleClick={toggleMaximise}
         role="none"
       />
 
-      <div className={styles.end}>
-        <div className={styles.actions}>
+      <div className={styles.End}>
+        <div className={styles.Actions}>
           
         </div>
 
         <Tooltip.Root>
           <Tooltip.Trigger
             delay={500}
-            className={styles.windowBtn}
+            className={styles.WindowBtn}
             onClick={toggleTheme}
             aria-label={
               isDarkMode ? "Switch to light mode" : "Switch to dark mode"
@@ -197,7 +206,7 @@ export function AppBar() {
           </Tooltip.Trigger>
           <Tooltip.Portal>
             <Tooltip.Positioner sideOffset={4}>
-              <Tooltip.Popup className={styles.tooltip}>
+              <Tooltip.Popup className={styles.Tooltip}>
                 {isDarkMode ? "Light mode" : "Dark mode"}
               </Tooltip.Popup>
             </Tooltip.Positioner>
@@ -207,7 +216,7 @@ export function AppBar() {
         <Tooltip.Root>
           <Tooltip.Trigger
             delay={500}
-            className={styles.windowBtn}
+            className={styles.WindowBtn}
             onClick={toggleFullscreen}
             aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
           >
@@ -219,7 +228,7 @@ export function AppBar() {
           </Tooltip.Trigger>
           <Tooltip.Portal>
             <Tooltip.Positioner sideOffset={4}>
-              <Tooltip.Popup className={styles.tooltip}>
+              <Tooltip.Popup className={styles.Tooltip}>
                 {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
               </Tooltip.Popup>
             </Tooltip.Positioner>
@@ -229,7 +238,7 @@ export function AppBar() {
         <Tooltip.Root>
           <Tooltip.Trigger
             delay={500}
-            className={styles.windowBtn}
+            className={styles.WindowBtn}
             onClick={minimiseWindow}
             aria-label="Minimise"
           >
@@ -237,7 +246,7 @@ export function AppBar() {
           </Tooltip.Trigger>
           <Tooltip.Portal>
             <Tooltip.Positioner sideOffset={4}>
-              <Tooltip.Popup className={styles.tooltip}>Minimise</Tooltip.Popup>
+              <Tooltip.Popup className={styles.Tooltip}>Minimise</Tooltip.Popup>
             </Tooltip.Positioner>
           </Tooltip.Portal>
         </Tooltip.Root>
@@ -245,7 +254,7 @@ export function AppBar() {
         <Tooltip.Root>
           <Tooltip.Trigger
             delay={500}
-            className={styles.windowBtn}
+            className={styles.WindowBtn}
             onClick={toggleMaximise}
             aria-label={isMaximized ? "Restore" : "Maximise"}
           >
@@ -257,7 +266,7 @@ export function AppBar() {
           </Tooltip.Trigger>
           <Tooltip.Portal>
             <Tooltip.Positioner sideOffset={4}>
-              <Tooltip.Popup className={styles.tooltip}>
+              <Tooltip.Popup className={styles.Tooltip}>
                 {isMaximized ? "Restore" : "Maximise"}
               </Tooltip.Popup>
             </Tooltip.Positioner>
@@ -267,7 +276,7 @@ export function AppBar() {
         <Tooltip.Root>
           <Tooltip.Trigger
             delay={500}
-            className={`${styles.windowBtn} ${styles.closeBtn}`}
+            className={`${styles.WindowBtn} ${styles.CloseBtn}`}
             onClick={closeWindow}
             aria-label="Close"
           >
@@ -275,7 +284,7 @@ export function AppBar() {
           </Tooltip.Trigger>
           <Tooltip.Portal>
             <Tooltip.Positioner sideOffset={4}>
-              <Tooltip.Popup className={styles.tooltip}>Close</Tooltip.Popup>
+              <Tooltip.Popup className={styles.Tooltip}>Close</Tooltip.Popup>
             </Tooltip.Positioner>
           </Tooltip.Portal>
         </Tooltip.Root>
