@@ -1,0 +1,485 @@
+/* ── Main Screen Module Styles ─────────────────────────────────────────
+   Follows DESIGN.md:
+   - Workspace root placing sidebar & content directly under MainScreen
+   - Tab bar atop content area
+   - Level 3 modal elevation for dialogs
+   - Terracotta (#8c4a32) & Sage Slate (#5b7065) tokens
+   - All class names in PascalCase
+   ──────────────────────────────────────────────────────────────────── */
+
+.WorkspaceRoot {
+  flex: 1;
+  display: flex;
+  width: 100%;
+  height: calc(100vh - 44px);
+  min-height: 0;
+  background-color: var(--color-surface, #f8f9fd);
+  color: var(--color-text, #24272a);
+  font-family: 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+:global([data-theme="dark"]) .WorkspaceRoot,
+:global(.dark) .WorkspaceRoot {
+  background-color: #1a1c1e;
+  color: #dcd7ce;
+}
+
+.ContentWrapper {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  background-color: var(--color-surface, #f8f9fd);
+}
+
+:global([data-theme="dark"]) .ContentWrapper,
+:global(.dark) .ContentWrapper {
+  background-color: #1a1c1e;
+}
+
+/* ── No Tabs Empty State ─────────────────────────────────────────────── */
+
+.NoTabsContainer {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+  text-align: center;
+  margin: auto;
+  max-width: 560px;
+}
+
+.NoTabsIconWrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 9999px;
+  background-color: rgba(140, 74, 50, 0.1);
+  color: #8c4a32;
+  margin-bottom: 18px;
+}
+
+:global([data-theme="dark"]) .NoTabsIconWrapper,
+:global(.dark) .NoTabsIconWrapper {
+  background-color: rgba(212, 122, 91, 0.15);
+  color: #d47a5b;
+}
+
+.NoTabsTitle {
+  margin: 0 0 8px 0;
+  font-family: 'Literata', Georgia, serif;
+  font-size: 20px;
+  font-weight: 600;
+  color: #24272a;
+}
+
+:global([data-theme="dark"]) .NoTabsTitle,
+:global(.dark) .NoTabsTitle {
+  color: #dcd7ce;
+}
+
+.NoTabsDescription {
+  margin: 0 0 20px 0;
+  max-width: 400px;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  color: #858076;
+}
+
+:global([data-theme="dark"]) .NoTabsDescription,
+:global(.dark) .NoTabsDescription {
+  color: #797368;
+}
+
+.NoTabsActions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.PrimaryActionBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 18px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  background-color: #8c4a32;
+  color: #ffffff;
+  border: none;
+  border-radius: 0.25rem;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+:global([data-theme="dark"]) .PrimaryActionBtn,
+:global(.dark) .PrimaryActionBtn {
+  background-color: #d47a5b;
+}
+
+.PrimaryActionBtn:hover {
+  background-color: #763d28;
+}
+
+:global([data-theme="dark"]) .PrimaryActionBtn:hover,
+:global(.dark) .PrimaryActionBtn:hover {
+  background-color: #b86043;
+}
+
+.SecondaryActionBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 18px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  background-color: transparent;
+  color: #24272a;
+  border: 1px solid #e2ddd2;
+  border-radius: 0.25rem;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+:global([data-theme="dark"]) .SecondaryActionBtn,
+:global(.dark) .SecondaryActionBtn {
+  color: #dcd7ce;
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.SecondaryActionBtn:hover {
+  background-color: #eceef2;
+}
+
+:global([data-theme="dark"]) .SecondaryActionBtn:hover,
+:global(.dark) .SecondaryActionBtn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+/* ── Modal Dialogs (Level 3 Elevation in DESIGN.md) ──────────────────── */
+
+.ModalBackdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(25, 28, 31, 0.45);
+  backdrop-filter: blur(2px);
+  z-index: 1000;
+  transition: opacity 0.15s ease-out;
+}
+
+.ModalBackdrop[data-starting-style],
+.ModalBackdrop[data-ending-style] {
+  opacity: 0;
+}
+
+:global([data-theme="dark"]) .ModalBackdrop,
+:global(.dark) .ModalBackdrop {
+  background-color: rgba(0, 0, 0, 0.65);
+}
+
+.ModalContent {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 90%;
+  max-width: 440px;
+  background-color: #ffffff;
+  border: 1px solid #e2ddd2;
+  border-radius: 0.5rem;
+  box-shadow: 0 8px 16px rgba(36, 39, 42, 0.06), 0 20px 48px rgba(36, 39, 42, 0.12);
+  color: #24272a;
+  box-sizing: border-box;
+  z-index: 1001;
+  outline: none;
+  overflow: hidden;
+  transition: opacity 0.15s ease-out, transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ModalContent[data-starting-style],
+.ModalContent[data-ending-style] {
+  opacity: 0;
+  transform: translate(-50%, -48%) scale(0.98);
+}
+
+:global([data-theme="dark"]) .ModalContent,
+:global(.dark) .ModalContent {
+  background-color: #1c1e21;
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);
+  color: #dcd7ce;
+}
+
+.ModalHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid rgba(217, 194, 186, 0.45);
+}
+
+:global([data-theme="dark"]) .ModalHeader,
+:global(.dark) .ModalHeader {
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+.ModalTitle {
+  margin: 0;
+  font-family: 'Literata', Georgia, serif;
+  font-size: 18px;
+  font-weight: 600;
+  color: #24272a;
+}
+
+:global([data-theme="dark"]) .ModalTitle,
+:global(.dark) .ModalTitle {
+  color: #dcd7ce;
+}
+
+.ModalCloseBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  border: none;
+  border-radius: 0.25rem;
+  color: #53433e;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+:global([data-theme="dark"]) .ModalCloseBtn,
+:global(.dark) .ModalCloseBtn {
+  color: #a89f91;
+}
+
+.ModalCloseBtn:hover {
+  background-color: #e7e8ec;
+  color: #24272a;
+}
+
+:global([data-theme="dark"]) .ModalCloseBtn:hover,
+:global(.dark) .ModalCloseBtn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #dcd7ce;
+}
+
+.ModalBody {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ModalMessage {
+  margin: 0;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 14px;
+  line-height: 21px;
+  color: #53433e;
+}
+
+:global([data-theme="dark"]) .ModalMessage,
+:global(.dark) .ModalMessage {
+  color: #a89f91;
+}
+
+.FormGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.FormLabel {
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #53433e;
+}
+
+:global([data-theme="dark"]) .FormLabel,
+:global(.dark) .FormLabel {
+  color: #a89f91;
+}
+
+.FormInput {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 14px;
+  color: #24272a;
+  background-color: #f4f0e6;
+  border: 1px solid #ddd7c8;
+  border-radius: 0.25rem;
+  outline: none;
+  box-sizing: border-box;
+  transition: all 0.15s ease;
+}
+
+:global([data-theme="dark"]) .FormInput,
+:global(.dark) .FormInput {
+  color: #dcd7ce;
+  background-color: #1f2226;
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.FormInput:focus {
+  background-color: #ffffff;
+  border-color: #8c4a32;
+  box-shadow: 0 0 0 1px rgba(140, 74, 50, 0.25);
+}
+
+:global([data-theme="dark"]) .FormInput:focus,
+:global(.dark) .FormInput:focus {
+  background-color: #1a1c1e;
+  border-color: #d47a5b;
+  box-shadow: 0 0 0 1px rgba(212, 122, 91, 0.3);
+}
+
+.ModalFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid rgba(217, 194, 186, 0.45);
+  background-color: #f0ece1;
+}
+
+:global([data-theme="dark"]) .ModalFooter,
+:global(.dark) .ModalFooter {
+  background-color: #141517;
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+.ModalCancelBtn {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 14px;
+  background: transparent;
+  color: #53433e;
+  border: 1px solid #e2ddd2;
+  border-radius: 0.25rem;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+:global([data-theme="dark"]) .ModalCancelBtn,
+:global(.dark) .ModalCancelBtn {
+  color: #a89f91;
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.ModalCancelBtn:hover {
+  background-color: #e7e8ec;
+  color: #24272a;
+}
+
+:global([data-theme="dark"]) .ModalCancelBtn:hover,
+:global(.dark) .ModalCancelBtn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #dcd7ce;
+}
+
+.ModalConfirmBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 16px;
+  background-color: #8c4a32;
+  color: #ffffff;
+  border: none;
+  border-radius: 0.25rem;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+:global([data-theme="dark"]) .ModalConfirmBtn,
+:global(.dark) .ModalConfirmBtn {
+  background-color: #d47a5b;
+}
+
+.ModalConfirmBtn:hover {
+  background-color: #763d28;
+}
+
+:global([data-theme="dark"]) .ModalConfirmBtn:hover,
+:global(.dark) .ModalConfirmBtn:hover {
+  background-color: #b86043;
+}
+
+.ModalDeleteBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 16px;
+  background-color: #ba1a1a;
+  color: #ffffff;
+  border: none;
+  border-radius: 0.25rem;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.ModalDeleteBtn:hover {
+  background-color: #93000a;
+}
+
+/* ── Keyframes ───────────────────────────────────────────────────────── */
+
+@keyframes FadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ScaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

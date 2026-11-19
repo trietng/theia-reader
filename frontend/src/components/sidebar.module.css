@@ -1,0 +1,705 @@
+/* ── Sidebar Module Styles ─────────────────────────────────────────────
+   Follows DESIGN.md:
+   - Level 1 Sidebar with 1px border and faint wash
+   - Left-hand active indicator (2px solid Terracotta)
+   - Bottom pinned "Browse" button with tactile hover states
+   - Drag and drop reordering styles
+   - Hidable / collapsible sidebar transitions
+   - All class names in PascalCase
+   ──────────────────────────────────────────────────────────────────── */
+
+.SidebarRoot {
+  width: 270px;
+  min-width: 270px;
+  max-width: 320px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--color-panel, #f0ece1);
+  border-right: 1px solid var(--color-border, #e2ddd2);
+  box-shadow: 0 0 1px rgba(36, 39, 42, 0.04), 0 4px 12px rgba(36, 39, 42, 0.03);
+  user-select: none;
+  box-sizing: border-box;
+  transition: width 0.2s cubic-bezier(0.2, 0, 0, 1),
+              min-width 0.2s cubic-bezier(0.2, 0, 0, 1),
+              max-width 0.2s cubic-bezier(0.2, 0, 0, 1),
+              opacity 0.15s ease;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+:global([data-theme="dark"]) .SidebarRoot,
+:global(.dark) .SidebarRoot {
+  background-color: #141517;
+  border-right-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 0 1px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+.SidebarCollapsed {
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
+  opacity: 0 !important;
+  border-right: none !important;
+  pointer-events: none !important;
+}
+
+/* ── Header ──────────────────────────────────────────────────────────── */
+
+.Header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 14px 12px 16px;
+  box-sizing: border-box;
+}
+
+.TitleGroup {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.Title {
+  margin: 0;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #53433e;
+}
+
+:global([data-theme="dark"]) .Title,
+:global(.dark) .Title {
+  color: #a89f91;
+}
+
+.CountBadge {
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  color: #858076;
+}
+
+:global([data-theme="dark"]) .CountBadge,
+:global(.dark) .CountBadge {
+  color: #797368;
+}
+
+.NewShelfBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  background: transparent;
+  border: 1px dashed rgba(217, 194, 186, 0.45);
+  border-radius: 0.25rem;
+  color: #53433e;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+:global([data-theme="dark"]) .NewShelfBtn,
+:global(.dark) .NewShelfBtn {
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #a89f91;
+}
+
+.NewShelfBtn:hover {
+  background-color: #e7e8ec;
+  border-color: #8c4a32;
+  color: #8c4a32;
+}
+
+:global([data-theme="dark"]) .NewShelfBtn:hover,
+:global(.dark) .NewShelfBtn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: #d47a5b;
+  color: #d47a5b;
+}
+
+/* ── Inline Creation Row ─────────────────────────────────────────────── */
+
+.InlineCreateContainer {
+  padding: 8px 14px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: 1px solid rgba(217, 194, 186, 0.45);
+  background-color: #e7e8ec;
+  animation: FadeIn 0.15s ease-out;
+}
+
+:global([data-theme="dark"]) .InlineCreateContainer,
+:global(.dark) .InlineCreateContainer {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+.InlineCreateInput {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  color: #24272a;
+  background-color: #f4f0e6;
+  border: 1px solid #ddd7c8;
+  border-radius: 0.25rem;
+  box-sizing: border-box;
+  outline: none;
+  transition: all 0.15s ease;
+}
+
+:global([data-theme="dark"]) .InlineCreateInput,
+:global(.dark) .InlineCreateInput {
+  color: #dcd7ce;
+  background-color: #1f2226;
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.InlineCreateInput:focus {
+  background-color: #ffffff;
+  border-color: #8c4a32;
+  box-shadow: 0 0 0 1px rgba(140, 74, 50, 0.25);
+}
+
+:global([data-theme="dark"]) .InlineCreateInput:focus,
+:global(.dark) .InlineCreateInput:focus {
+  background-color: #1a1c1e;
+  border-color: #d47a5b;
+  box-shadow: 0 0 0 1px rgba(212, 122, 91, 0.3);
+}
+
+.InlineCreateActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.InlineConfirmBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  background-color: #8c4a32;
+  color: #ffffff;
+  border: none;
+  border-radius: 0.25rem;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+:global([data-theme="dark"]) .InlineConfirmBtn,
+:global(.dark) .InlineConfirmBtn {
+  background-color: #d47a5b;
+}
+
+.InlineConfirmBtn:hover {
+  background-color: #763d28;
+}
+
+:global([data-theme="dark"]) .InlineConfirmBtn:hover,
+:global(.dark) .InlineConfirmBtn:hover {
+  background-color: #b86043;
+}
+
+.InlineCancelBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 8px;
+  background: transparent;
+  color: #53433e;
+  border: none;
+  border-radius: 0.25rem;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+:global([data-theme="dark"]) .InlineCancelBtn,
+:global(.dark) .InlineCancelBtn {
+  color: #a89f91;
+}
+
+.InlineCancelBtn:hover {
+  background-color: rgba(0, 0, 0, 0.05);
+  color: #24272a;
+}
+
+:global([data-theme="dark"]) .InlineCancelBtn:hover,
+:global(.dark) .InlineCancelBtn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #dcd7ce;
+}
+
+/* ── Nav List Area ───────────────────────────────────────────────────── */
+
+.NavListArea {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 8px 16px 8px;
+}
+
+.ShelfList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ShelfItem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 0 6px 0 6px;
+  border-radius: 0.25rem;
+  border-left: 2px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  box-sizing: border-box;
+}
+
+.ShelfItem:hover {
+  background-color: #e7e8ec;
+}
+
+:global([data-theme="dark"]) .ShelfItem:hover,
+:global(.dark) .ShelfItem:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.ShelfItemActive {
+  background-color: #e7e8ec;
+  border-left-color: #8c4a32;
+}
+
+:global([data-theme="dark"]) .ShelfItemActive,
+:global(.dark) .ShelfItemActive {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-left-color: #d47a5b;
+}
+
+/* ── Drag & Drop States ──────────────────────────────────────────────── */
+
+.ShelfItemDragging {
+  opacity: 0.35;
+  background-color: rgba(140, 74, 50, 0.1);
+}
+
+.ShelfItemDragOver {
+  border-top: 2px solid #8c4a32;
+  background-color: rgba(140, 74, 50, 0.06);
+}
+
+:global([data-theme="dark"]) .ShelfItemDragOver,
+:global(.dark) .ShelfItemDragOver {
+  border-top-color: #d47a5b;
+  background-color: rgba(212, 122, 91, 0.1);
+}
+
+.DragHandle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 24px;
+  color: #858076;
+  cursor: grab;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  flex-shrink: 0;
+}
+
+.DragHandle:active {
+  cursor: grabbing;
+}
+
+.ShelfItem:hover .DragHandle {
+  opacity: 0.7;
+}
+
+.DragHandle:hover {
+  opacity: 1 !important;
+  color: #8c4a32;
+}
+
+:global([data-theme="dark"]) .DragHandle:hover {
+  color: #d47a5b;
+}
+
+.ShelfButton {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  padding: 8px 0;
+  text-align: left;
+  color: #24272a;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  cursor: pointer;
+  min-width: 0;
+  outline: none;
+}
+
+:global([data-theme="dark"]) .ShelfButton,
+:global(.dark) .ShelfButton {
+  color: #dcd7ce;
+}
+
+.ShelfItemActive .ShelfButton {
+  font-weight: 600;
+  color: #8c4a32;
+}
+
+:global([data-theme="dark"]) .ShelfItemActive .ShelfButton,
+:global(.dark) .ShelfItemActive .ShelfButton {
+  color: #d47a5b;
+}
+
+.ShelfIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #53433e;
+  flex-shrink: 0;
+  transition: color 0.15s ease;
+}
+
+:global([data-theme="dark"]) .ShelfIcon,
+:global(.dark) .ShelfIcon {
+  color: #a89f91;
+}
+
+.ShelfItemActive .ShelfIcon {
+  color: #8c4a32;
+}
+
+:global([data-theme="dark"]) .ShelfItemActive .ShelfIcon,
+:global(.dark) .ShelfItemActive .ShelfIcon {
+  color: #d47a5b;
+}
+
+.ShelfLabel {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ShelfCountBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  color: #858076;
+  background-color: rgba(0, 0, 0, 0.04);
+  flex-shrink: 0;
+  margin-right: 2px;
+}
+
+:global([data-theme="dark"]) .ShelfCountBadge,
+:global(.dark) .ShelfCountBadge {
+  color: #a89f91;
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.ShelfItemActive .ShelfCountBadge {
+  background-color: rgba(140, 74, 50, 0.12);
+  color: #8c4a32;
+  font-weight: 600;
+}
+
+:global([data-theme="dark"]) .ShelfItemActive .ShelfCountBadge,
+:global(.dark) .ShelfItemActive .ShelfCountBadge {
+  background-color: rgba(212, 122, 91, 0.18);
+  color: #d47a5b;
+}
+
+.ShelfActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.ShelfItem:hover .ShelfActions,
+.ShelfItemActive .ShelfActions {
+  opacity: 1;
+}
+
+.ShelfActionBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  border: none;
+  border-radius: 0.25rem;
+  color: #53433e;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.15s ease;
+}
+
+:global([data-theme="dark"]) .ShelfActionBtn,
+:global(.dark) .ShelfActionBtn {
+  color: #a89f91;
+}
+
+.ShelfActionBtn:hover {
+  background-color: rgba(0, 0, 0, 0.06);
+  color: #24272a;
+}
+
+:global([data-theme="dark"]) .ShelfActionBtn:hover,
+:global(.dark) .ShelfActionBtn:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #dcd7ce;
+}
+
+.ShelfActionBtnDanger:hover {
+  background-color: rgba(186, 26, 26, 0.1);
+  color: #ba1a1a;
+}
+
+/* ── Inline Edit Mode ────────────────────────────────────────────────── */
+
+.ShelfItemEditing {
+  padding: 4px 6px 4px 10px;
+  background-color: #e7e8ec;
+  border-left-color: #8c4a32;
+}
+
+:global([data-theme="dark"]) .ShelfItemEditing,
+:global(.dark) .ShelfItemEditing {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-left-color: #d47a5b;
+}
+
+.InlineEditInput {
+  flex: 1;
+  height: 28px;
+  padding: 0 8px;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  color: #24272a;
+  background-color: #f4f0e6;
+  border: 1px solid #8c4a32;
+  border-radius: 0.25rem;
+  outline: none;
+  box-sizing: border-box;
+}
+
+:global([data-theme="dark"]) .InlineEditInput,
+:global(.dark) .InlineEditInput {
+  color: #dcd7ce;
+  background-color: #1f2226;
+  border-color: #d47a5b;
+}
+
+.InlineEditActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+}
+
+/* ── Bottom Section (Browse Button - Strictly Excluded from Drag) ─────── */
+
+.BottomSection {
+  padding: 10px 10px 14px 10px;
+  border-top: 1px solid rgba(217, 194, 186, 0.45);
+  background-color: var(--color-panel, #f0ece1);
+  box-sizing: border-box;
+}
+
+:global([data-theme="dark"]) .BottomSection,
+:global(.dark) .BottomSection {
+  background-color: #141517;
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+.BrowseButton {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background-color: transparent;
+  border: 1px solid rgba(217, 194, 186, 0.45);
+  border-radius: 0.375rem;
+  cursor: pointer;
+  text-align: left;
+  border-left: 3px solid transparent;
+  transition: all 0.15s ease;
+  box-sizing: border-box;
+}
+
+:global([data-theme="dark"]) .BrowseButton,
+:global(.dark) .BrowseButton {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.BrowseButton:hover {
+  background-color: #e7e8ec;
+  border-color: rgba(217, 194, 186, 0.7);
+}
+
+:global([data-theme="dark"]) .BrowseButton:hover,
+:global(.dark) .BrowseButton:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.BrowseButtonActive {
+  background-color: #ffffff;
+  border-color: rgba(217, 194, 186, 0.6);
+  border-left-color: #8c4a32;
+  box-shadow: 0 1px 4px rgba(36, 39, 42, 0.06);
+}
+
+:global([data-theme="dark"]) .BrowseButtonActive,
+:global(.dark) .BrowseButtonActive {
+  background-color: #1e2024;
+  border-color: rgba(255, 255, 255, 0.15);
+  border-left-color: #d47a5b;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.BrowseIconWrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 0.25rem;
+  background-color: rgba(140, 74, 50, 0.1);
+  color: #8c4a32;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+:global([data-theme="dark"]) .BrowseIconWrapper,
+:global(.dark) .BrowseIconWrapper {
+  background-color: rgba(212, 122, 91, 0.15);
+  color: #d47a5b;
+}
+
+.BrowseButtonActive .BrowseIconWrapper {
+  background-color: #8c4a32;
+  color: #ffffff;
+}
+
+:global([data-theme="dark"]) .BrowseButtonActive .BrowseIconWrapper {
+  background-color: #d47a5b;
+  color: #141517;
+}
+
+.BrowseTextGroup {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.BrowseTitle {
+  margin: 0;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  color: #24272a;
+}
+
+:global([data-theme="dark"]) .BrowseTitle,
+:global(.dark) .BrowseTitle {
+  color: #dcd7ce;
+}
+
+.BrowseButtonActive .BrowseTitle {
+  color: #8c4a32;
+}
+
+:global([data-theme="dark"]) .BrowseButtonActive .BrowseTitle {
+  color: #d47a5b;
+}
+
+.BrowseSubtitle {
+  margin: 0;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 11px;
+  line-height: 14px;
+  color: #858076;
+}
+
+:global([data-theme="dark"]) .BrowseSubtitle,
+:global(.dark) .BrowseSubtitle {
+  color: #797368;
+}
+
+.BrowseBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 9999px;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  background-color: rgba(91, 112, 101, 0.15);
+  color: #5b7065;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+:global([data-theme="dark"]) .BrowseBadge,
+:global(.dark) .BrowseBadge {
+  background-color: rgba(126, 153, 139, 0.18);
+  color: #7e998b;
+}
+
+/* ── Animation ───────────────────────────────────────────────────────── */
+
+@keyframes FadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
