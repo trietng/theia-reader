@@ -1419,7 +1419,8 @@
   background-color: #141517;
 }
 
-.ChapterRow {
+.ChapterRow,
+.ChapterRowBtn {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1429,19 +1430,74 @@
   border-bottom: 1px solid rgba(217, 194, 186, 0.28);
 }
 
-.ChapterRow:last-child {
+.ChapterRowBtn {
+  width: 100%;
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.ChapterRowBtn:hover:not(:disabled) {
+  background-color: rgba(140, 74, 50, 0.08);
+}
+
+.ChapterRowBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ChapterRow:last-child,
+.ChapterRowBtn:last-child {
   border-bottom: none;
 }
 
 :global([data-theme="dark"]) .ChapterRow,
-:global(.dark) .ChapterRow {
+:global(.dark) .ChapterRow,
+:global([data-theme="dark"]) .ChapterRowBtn,
+:global(.dark) .ChapterRowBtn {
   border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+
+:global([data-theme="dark"]) .ChapterRowBtn:hover:not(:disabled),
+:global(.dark) .ChapterRowBtn:hover:not(:disabled) {
+  background-color: rgba(212, 122, 91, 0.12);
 }
 
 .ChapterName {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
+}
+
+.ChapterRowRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.ChapterOpenHint {
+  font-size: 11px;
+  font-weight: 600;
+  color: #8c4a32;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.ChapterRowBtn:hover:not(:disabled) .ChapterOpenHint {
+  opacity: 1;
+}
+
+:global([data-theme="dark"]) .ChapterOpenHint,
+:global(.dark) .ChapterOpenHint {
+  color: #d47a5b;
 }
 
 .ChapterDate {

@@ -17,6 +17,7 @@ export interface Book {
     "coverBg": string;
     "coverLink": string;
     "resourceLink": string;
+    "isOnline": boolean;
 }
 
 /**
@@ -41,6 +42,14 @@ export interface Bookshelf {
 }
 
 /**
+ * ClearStubbedChaptersResult reports how many locally cached stubbed chapters were cleared.
+ */
+export interface ClearStubbedChaptersResult {
+    "clearedCount": number;
+    "playlist": OnlineNovelPlaylist;
+}
+
+/**
  * ConfigData represents persisted application configuration stored in config.json.
  */
 export interface ConfigData {
@@ -48,6 +57,22 @@ export interface ConfigData {
     "darkMode": boolean;
     "readingAppearance": ReadingAppearance;
     "browserExecutablePath": string;
+}
+
+/**
+ * ImportOnlineNovelRequest carries metadata and initial chapters when adding an online novel to a shelf.
+ */
+export interface ImportOnlineNovelRequest {
+    "shelfId": string;
+    "pluginId": string;
+    "novelPath": string;
+    "sourceUrl": string;
+    "title": string;
+    "author": string;
+    "coverUrl": string;
+    "coverBg": string;
+    "tags": string[] | null;
+    "chapters": OnlineChapter[] | null;
 }
 
 /**
@@ -124,6 +149,26 @@ export interface OnlineChapter {
 }
 
 /**
+ * OnlineChapterContent represents the persisted and returned JSON payload for a single chapter.
+ */
+export interface OnlineChapterContent {
+    "bookId": string;
+    "pluginId": string;
+    "novelPath": string;
+    "name": string;
+    "path": string;
+    "chapterNumber": number;
+    "releaseTime": string;
+    "contentHtml": string;
+    "cached": boolean;
+    "stubbed": boolean;
+    "fetchedAt": number;
+    "errorCode": string;
+    "error": string;
+    "hint": string;
+}
+
+/**
  * OnlineNovelDetail describes full novel metadata and chapters returned by `@lnreader/cli info`.
  */
 export interface OnlineNovelDetail {
@@ -145,6 +190,38 @@ export interface OnlineNovelDetail {
     "errorCode": string;
     "error": string;
     "hint": string;
+}
+
+/**
+ * OnlineNovelPlaylist is the local JSON playlist referenced by Book.ResourceLink.
+ */
+export interface OnlineNovelPlaylist {
+    "version": number;
+    "bookId": string;
+    "pluginId": string;
+    "novelPath": string;
+    "novelUrl": string;
+    "title": string;
+    "author": string;
+    "lastSyncedAt": number;
+    "lastReadChapterPath": string;
+    "chapters": PlaylistChapter[] | null;
+    "cachedCount": number;
+    "stubbedCount": number;
+    "cachedStubbedCount": number;
+    "errorCode": string;
+    "error": string;
+    "hint": string;
+}
+
+/**
+ * OnlineNovelRef links a bookshelf Book ID to its upstream LNReader plugin and path.
+ */
+export interface OnlineNovelRef {
+    "bookId": string;
+    "pluginId": string;
+    "novelPath": string;
+    "sourceUrl": string;
 }
 
 /**
@@ -182,6 +259,21 @@ export interface OnlinePluginSearchResult {
 }
 
 /**
+ * PlaylistChapter describes one chapter entry inside a novel's local playlist.json.
+ */
+export interface PlaylistChapter {
+    "name": string;
+    "path": string;
+    "releaseTime": string;
+    "chapterNumber": number;
+    "page": string;
+    "file": string;
+    "cached": boolean;
+    "stubbed": boolean;
+    "cachedAt": number;
+}
+
+/**
  * ReadingAppearance holds typography and visual theme settings for the EPUB reader.
  */
 export interface ReadingAppearance {
@@ -191,4 +283,16 @@ export interface ReadingAppearance {
     "lineHeight": number;
     "isJustified": boolean;
     "layoutFlow": string;
+}
+
+/**
+ * RefreshOnlineNovelCoverResult describes the result of re-downloading a novel's cover from its source.
+ */
+export interface RefreshOnlineNovelCoverResult {
+    "bookId": string;
+    "coverLink": string;
+    "coverUrl": string;
+    "errorCode": string;
+    "error": string;
+    "hint": string;
 }

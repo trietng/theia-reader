@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"image"
+	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"net/http"
@@ -15,14 +16,14 @@ import (
 
 const MaxCoverWidth = 256
 
-// ProcessCoverToWebP validates the image format (jpg, png, webp), resizes down to MaxCoverWidth
-// if width > MaxCoverWidth, and converts jpg/png (or resized webp) into .webp bytes.
+// ProcessCoverToWebP validates the image format (jpg, png, gif, webp), resizes down to MaxCoverWidth
+// if width > MaxCoverWidth, and converts to .webp bytes.
 func ProcessCoverToWebP(data []byte) ([]byte, error) {
 	mimeType := http.DetectContentType(data)
 	switch mimeType {
-	case "image/jpeg", "image/png", "image/webp":
+	case "image/jpeg", "image/png", "image/gif", "image/webp":
 	default:
-		return nil, fmt.Errorf("unsupported cover image format %q: must be jpg, png, or webp", mimeType)
+		return nil, fmt.Errorf("unsupported cover image format %q: must be jpg, png, gif, or webp", mimeType)
 	}
 
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))

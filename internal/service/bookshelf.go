@@ -48,6 +48,15 @@ type Book struct {
 	CoverBg      string   `json:"coverBg"`
 	CoverLink    string   `json:"coverLink"`
 	ResourceLink string   `json:"resourceLink"`
+	IsOnline     bool     `json:"isOnline"`
+}
+
+// OnlineNovelRef links a bookshelf Book ID to its upstream LNReader plugin and path.
+type OnlineNovelRef struct {
+	BookID    string `json:"bookId"`
+	PluginID  string `json:"pluginId"`
+	NovelPath string `json:"novelPath"`
+	SourceURL string `json:"sourceUrl"`
 }
 
 // Bookshelf represents a shelf containing books.
@@ -193,8 +202,20 @@ func (s *BookshelfService) initDB() error {
 		cover_bg TEXT NOT NULL DEFAULT '',
 		cover_link TEXT NOT NULL DEFAULT '',
 		resource_link TEXT NOT NULL DEFAULT '',
+		is_online INTEGER NOT NULL DEFAULT 0,
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE TABLE IF NOT EXISTS online_novels (
+		book_id TEXT PRIMARY KEY,
+		plugin_id TEXT NOT NULL,
+		novel_path TEXT NOT NULL,
+		source_url TEXT NOT NULL DEFAULT '',
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE(plugin_id, novel_path),
+		FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
 	);
 
 	CREATE TABLE IF NOT EXISTS tags (
@@ -354,7 +375,7 @@ func (s *BookshelfService) GetBookshelves() ([]Bookshelf, error) {
 	}
 
 	bookRows, err := s.db.Query(`
-		SELECT bb.bookshelf_id, b.id, b.title, b.author, b.progress, b.last_read, b.cover_bg, b.cover_link, b.resource_link
+		SELECT bb.bookshelf_id, b.id, b.title, b.author, b.progress, b.last_read, b.cover_bg, b.cover_link, b.resource_link, b.is_online
 		FROM bookshelf_books bb
 		JOIN books b ON bb.book_id = b.id
 		ORDER BY bb.position ASC, bb.added_at DESC
@@ -367,6 +388,7 @@ func (s *BookshelfService) GetBookshelves() ([]Bookshelf, error) {
 	for bookRows.Next() {
 		var shelfID string
 		var book Book
+		var isOnlineInt int
 		if err := bookRows.Scan(
 			&shelfID,
 			&book.ID,
@@ -377,9 +399,11 @@ func (s *BookshelfService) GetBookshelves() ([]Bookshelf, error) {
 			&book.CoverBg,
 			&book.CoverLink,
 			&book.ResourceLink,
+			&isOnlineInt,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan book row: %w", err)
 		}
+		book.IsOnline = isOnlineInt != 0
 		book.Tags = []string{}
 
 		if idx, ok := shelfIndexMap[shelfID]; ok {
@@ -440,7 +464,7 @@ func (s *BookshelfService) GetBookshelf(id string) (*Bookshelf, error) {
 	}
 
 	rows, err := s.db.Query(`
-		SELECT b.id, b.title, b.author, b.progress, b.last_read, b.cover_bg, b.cover_link, b.resource_link
+		SELECT b.id, b.title, b.author, b.progress, b.last_read, b.cover_bg, b.cover_link, b.resource_link, b.is_online
 		FROM bookshelf_books bb
 		JOIN books b ON bb.book_id = b.id
 		WHERE bb.bookshelf_id = ?
@@ -453,6 +477,7 @@ func (s *BookshelfService) GetBookshelf(id string) (*Bookshelf, error) {
 
 	for rows.Next() {
 		var book Book
+		var isOnlineInt int
 		if err := rows.Scan(
 			&book.ID,
 			&book.Title,
@@ -462,9 +487,11 @@ func (s *BookshelfService) GetBookshelf(id string) (*Bookshelf, error) {
 			&book.CoverBg,
 			&book.CoverLink,
 			&book.ResourceLink,
+			&isOnlineInt,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan book: %w", err)
 		}
+		book.IsOnline = isOnlineInt != 0
 		book.Tags = []string{}
 		shelf.Books = append(shelf.Books, book)
 	}
@@ -724,10 +751,15 @@ func (s *BookshelfService) AddBookToShelf(shelfID string, book Book) (*Book, err
 	}
 	defer tx.Rollback()
 
+	isOnlineInt := 0
+	if book.IsOnline {
+		isOnlineInt = 1
+	}
+
 	// Upsert book into `books`
 	_, err = tx.Exec(`
-		INSERT INTO books (id, title, author, progress, last_read, cover_bg, cover_link, resource_link, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+		INSERT INTO books (id, title, author, progress, last_read, cover_bg, cover_link, resource_link, is_online, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 		ON CONFLICT(id) DO UPDATE SET
 			title = excluded.title,
 			author = excluded.author,
@@ -736,8 +768,9 @@ func (s *BookshelfService) AddBookToShelf(shelfID string, book Book) (*Book, err
 			cover_bg = excluded.cover_bg,
 			cover_link = excluded.cover_link,
 			resource_link = excluded.resource_link,
+			is_online = excluded.is_online,
 			updated_at = CURRENT_TIMESTAMP
-	`, book.ID, book.Title, book.Author, book.Progress, book.LastRead, book.CoverBg, book.CoverLink, book.ResourceLink)
+	`, book.ID, book.Title, book.Author, book.Progress, book.LastRead, book.CoverBg, book.CoverLink, book.ResourceLink, isOnlineInt)
 	if err != nil {
 		return nil, fmt.Errorf("failed to upsert book: %w", err)
 	}
@@ -820,11 +853,16 @@ func (s *BookshelfService) UpdateBook(book Book) error {
 	}
 	defer tx.Rollback()
 
+	isOnlineInt := 0
+	if book.IsOnline {
+		isOnlineInt = 1
+	}
+
 	res, err := tx.Exec(`
 		UPDATE books
-		SET title = ?, author = ?, progress = ?, last_read = ?, cover_bg = ?, cover_link = ?, resource_link = ?, updated_at = CURRENT_TIMESTAMP
+		SET title = ?, author = ?, progress = ?, last_read = ?, cover_bg = ?, cover_link = ?, resource_link = ?, is_online = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE id = ?
-	`, book.Title, book.Author, book.Progress, book.LastRead, book.CoverBg, book.CoverLink, book.ResourceLink, book.ID)
+	`, book.Title, book.Author, book.Progress, book.LastRead, book.CoverBg, book.CoverLink, book.ResourceLink, isOnlineInt, book.ID)
 	if err != nil {
 		return fmt.Errorf("failed to update book: %w", err)
 	}
@@ -1115,6 +1153,7 @@ func (s *BookshelfService) removeBookFileIfExists(bookID string) {
 	}
 	if s.booksDir != "" {
 		_ = os.Remove(filepath.Join(s.booksDir, cleanID+".epub"))
+		_ = os.RemoveAll(filepath.Join(s.booksDir, cleanID))
 	}
 	if s.coversDir != "" {
 		if matches, err := filepath.Glob(filepath.Join(s.coversDir, cleanID+".*")); err == nil {
@@ -1123,6 +1162,174 @@ func (s *BookshelfService) removeBookFileIfExists(bookID string) {
 			}
 		}
 	}
+}
+
+// EnsureBooksDir ensures and returns the managed books directory (creating a temp dir for :memory: DBs).
+func (s *BookshelfService) EnsureBooksDir() (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ensureBooksDir()
+}
+
+// GetBook returns a single book by ID along with its tags.
+func (s *BookshelfService) GetBook(bookID string) (*Book, error) {
+	cleanID, err := validateBookIDForPath(bookID)
+	if err != nil {
+		return nil, err
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var book Book
+	var isOnlineInt int
+	err = s.db.QueryRow(`
+		SELECT id, title, author, progress, last_read, cover_bg, cover_link, resource_link, is_online
+		FROM books
+		WHERE id = ?
+	`, cleanID).Scan(
+		&book.ID,
+		&book.Title,
+		&book.Author,
+		&book.Progress,
+		&book.LastRead,
+		&book.CoverBg,
+		&book.CoverLink,
+		&book.ResourceLink,
+		&isOnlineInt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("book with id %q not found", cleanID)
+		}
+		return nil, err
+	}
+	book.IsOnline = isOnlineInt != 0
+	book.Tags = []string{}
+
+	tagRows, err := s.db.Query(`
+		SELECT t.name
+		FROM book_tags bt
+		JOIN tags t ON bt.tag_id = t.id
+		WHERE bt.book_id = ?
+		ORDER BY t.name ASC
+	`, cleanID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query tags for book %q: %w", cleanID, err)
+	}
+	defer tagRows.Close()
+	for tagRows.Next() {
+		var t string
+		if err := tagRows.Scan(&t); err != nil {
+			return nil, err
+		}
+		book.Tags = append(book.Tags, t)
+	}
+	if err := tagRows.Err(); err != nil {
+		return nil, err
+	}
+	return &book, nil
+}
+
+// SetOnlineNovelRef links a bookshelf book ID to its upstream online plugin ID and novel path.
+func (s *BookshelfService) SetOnlineNovelRef(bookID string, pluginID string, novelPath string, sourceURL string) error {
+	cleanID, err := validateBookIDForPath(bookID)
+	if err != nil {
+		return err
+	}
+	pID := strings.TrimSpace(pluginID)
+	nPath := strings.TrimSpace(novelPath)
+	if pID == "" || nPath == "" {
+		return errors.New("pluginID and novelPath are required")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	_, err = s.db.Exec(`
+		INSERT INTO online_novels (book_id, plugin_id, novel_path, source_url, updated_at)
+		VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(book_id) DO UPDATE SET
+			plugin_id = excluded.plugin_id,
+			novel_path = excluded.novel_path,
+			source_url = excluded.source_url,
+			updated_at = CURRENT_TIMESTAMP
+	`, cleanID, pID, nPath, strings.TrimSpace(sourceURL))
+	if err != nil {
+		return fmt.Errorf("failed to link online novel ref: %w", err)
+	}
+	return nil
+}
+
+// GetOnlineNovelRef returns the upstream plugin ID and novel path for an imported online book.
+func (s *BookshelfService) GetOnlineNovelRef(bookID string) (*OnlineNovelRef, error) {
+	cleanID, err := validateBookIDForPath(bookID)
+	if err != nil {
+		return nil, err
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var ref OnlineNovelRef
+	err = s.db.QueryRow(`
+		SELECT book_id, plugin_id, novel_path, source_url
+		FROM online_novels
+		WHERE book_id = ?
+	`, cleanID).Scan(&ref.BookID, &ref.PluginID, &ref.NovelPath, &ref.SourceURL)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("online novel metadata for book %q not found", cleanID)
+		}
+		return nil, err
+	}
+	return &ref, nil
+}
+
+// FindOnlineBookBySource returns the existing book ID for a given (pluginID, novelPath), or "" if not found.
+func (s *BookshelfService) FindOnlineBookBySource(pluginID string, novelPath string) (string, error) {
+	pID := strings.TrimSpace(pluginID)
+	nPath := strings.TrimSpace(novelPath)
+	if pID == "" || nPath == "" {
+		return "", nil
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var bookID string
+	err := s.db.QueryRow(`
+		SELECT book_id FROM online_novels WHERE plugin_id = ? AND novel_path = ?
+	`, pID, nPath).Scan(&bookID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", nil
+		}
+		return "", err
+	}
+	return bookID, nil
+}
+
+// GetImportedOnlineNovelKeys returns "<pluginId>::<novelPath>" keys for all online novels on shelves.
+func (s *BookshelfService) GetImportedOnlineNovelKeys() ([]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	rows, err := s.db.Query(`SELECT plugin_id, novel_path FROM online_novels`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query imported online novels: %w", err)
+	}
+	defer rows.Close()
+
+	keys := []string{}
+	for rows.Next() {
+		var pID, nPath string
+		if err := rows.Scan(&pID, &nPath); err != nil {
+			return nil, err
+		}
+		keys = append(keys, pID+"::"+nPath)
+	}
+	return keys, rows.Err()
 }
 
 // ensureCoversDir returns the managed covers directory, creating a temporary one if needed (e.g. ":memory:").

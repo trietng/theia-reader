@@ -14,12 +14,22 @@ import type {
 } from "@/components/bookshelf.types";
 import { DEFAULT_COVER_BG, isValidHexColor } from "@/components/bookshelf.types";
 import { BrowseOnline } from "@/components/browse-online.component";
+import { OnlineNovelReader } from "@/components/online-novel-reader.component";
 import { TabBar } from "@/components/tab-bar.component";
-import { getBookFile, storeBookCover, storeBookFile } from "@/utils/book-file-store";
+import {
+  getBookFile,
+  invalidateBookCover,
+  storeBookCover,
+  storeBookFile,
+} from "@/utils/book-file-store";
 import { parseEpubMetadata } from "@/utils/parse-epub";
 import { BookMarkedIcon, BookOpenIcon, CheckIcon, GlobeIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookshelfService, ConfigService } from "../../bindings/theia/internal/service";
+import {
+  BookshelfService,
+  ConfigService,
+  OnlineSourcesService,
+} from "../../bindings/theia/internal/service";
 import type { Book as ServiceBook, Bookshelf as ServiceBookshelf } from "../../bindings/theia/internal/service";
 import styles from "./main.screen.module.css";
 
@@ -37,6 +47,7 @@ function normalizeBook(b: ServiceBook): Book {
     coverBg: b.coverBg || DEFAULT_COVER_BG,
     coverLink: b.coverLink ?? "",
     resourceLink: b.resourceLink ?? "",
+    isOnline: Boolean(b.isOnline),
   };
 }
 
@@ -109,8 +120,18 @@ export function MainScreen() {
     }
   };
 
+  const refreshImportedOnlineKeys = useCallback(async () => {
+    try {
+      const keys = await OnlineSourcesService.GetImportedOnlineNovelKeys();
+      setImportedBookIds(new Set(keys ?? []));
+    } catch (err) {
+      console.warn("Failed to load imported online novel keys:", err);
+    }
+  }, []);
+
   useEffect(() => {
     loadShelves();
+    void refreshImportedOnlineKeys();
     ConfigService.GetConfigData()
       .then((cfg) => {
         setIsDarkMode(Boolean(cfg.darkMode));
@@ -120,7 +141,7 @@ export function MainScreen() {
         console.warn("Failed to load config:", err);
         setIsThemeLoaded(true);
       });
-  }, []);
+  }, [refreshImportedOnlineKeys]);
 
   useEffect(() => {
     if (!isThemeLoaded) return;
@@ -200,23 +221,39 @@ export function MainScreen() {
     }
   };
 
-  // Open reader tab for a specific book
-  const handleOpenReaderForBook = async (targetBook: Book) => {
+  // Open reader tab for a specific book (EPUB or Online Novel Playlist)
+  const handleOpenReaderForBook = async (
+    targetBook: Book,
+    initialChapterPath?: string,
+  ) => {
     const existingTab = tabs.find(
       (t) => t.type === "reader" && t.book?.id === targetBook.id,
     );
     if (existingTab) {
+      if (initialChapterPath) {
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === existingTab.id
+              ? { ...t, book: targetBook, initialChapterPath }
+              : t,
+          ),
+        );
+      }
       setActiveTabId(existingTab.id);
       return;
     }
 
-    const file = await getBookFile(targetBook.id);
+    const isOnlineBook =
+      Boolean(targetBook.isOnline) ||
+      Boolean(targetBook.resourceLink?.toLowerCase().endsWith(".json"));
+    const file = isOnlineBook ? undefined : await getBookFile(targetBook.id);
     const newTab: TabItem = {
       id: `tab-reader-${targetBook.id}`,
       type: "reader",
       title: targetBook.title,
       book: targetBook,
       file,
+      initialChapterPath,
     };
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(newTab.id);
@@ -344,6 +381,7 @@ export function MainScreen() {
       if (activeTab?.shelfId === shelfToDeleteId) {
         setActiveTabId(nextTabs[0]?.id ?? "");
       }
+      void refreshImportedOnlineKeys();
     } catch (err) {
       console.error("Failed to delete bookshelf:", err);
     } finally {
@@ -398,6 +436,7 @@ export function MainScreen() {
         coverBg: updatedBook.coverBg,
         coverLink: updatedBook.coverLink ?? "",
         resourceLink: updatedBook.resourceLink ?? "",
+        isOnline: Boolean(updatedBook.isOnline),
       });
 
       setShelves((prev) =>
@@ -500,6 +539,7 @@ export function MainScreen() {
         if (activeTabId === readerTabId) {
           setActiveTabId(nextTabs[0]?.id ?? "");
         }
+        void refreshImportedOnlineKeys();
       }
     } catch (err) {
       console.error("Failed to remove book from shelf:", err);
@@ -547,6 +587,7 @@ export function MainScreen() {
         coverBg: meta.coverBg,
         coverLink: "",
         resourceLink: "",
+        isOnline: false,
       };
 
       const savedBook = await BookshelfService.AddBookToShelf(targetShelf.id, bookPayload);
@@ -575,8 +616,34 @@ export function MainScreen() {
     }
   };
 
-  // Import online book to active shelf via BookshelfService
-  const handleImportOnlineBook = async (onlineBook: OnlineSourceBook) => {
+  // Refresh cover thumbnail from online source for an imported online book
+  const handleRefreshBookCover = async (targetBook: Book) => {
+    const res = await OnlineSourcesService.RefreshOnlineNovelCover(targetBook.id);
+    if (res.errorCode || res.error) {
+      throw new Error(res.error || "Failed to refresh cover from source.");
+    }
+    if (res.coverLink) {
+      setShelves((prev) =>
+        prev.map((s) => ({
+          ...s,
+          books: s.books.map((b) =>
+            b.id === targetBook.id ? { ...b, coverLink: res.coverLink } : b,
+          ),
+        })),
+      );
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.type === "reader" && t.book?.id === targetBook.id
+            ? { ...t, book: { ...t.book, coverLink: res.coverLink } }
+            : t,
+        ),
+      );
+      invalidateBookCover(targetBook.id);
+    }
+  };
+
+  // Import online book to active shelf via OnlineSourcesService (saves cover & playlist.json)
+  const handleImportOnlineBook = async (onlineBook: OnlineSourceBook): Promise<Book | null> => {
     let targetShelf = activeShelf;
 
     // If no shelf currently exists or is selected, create a default one
@@ -592,29 +659,31 @@ export function MainScreen() {
           }
         } catch (err) {
           console.error("Failed to create initial bookshelf for import:", err);
-          return;
+          return null;
         }
       }
     }
 
-    if (!targetShelf) return;
-
-    const bookPayload: ServiceBook = {
-      id: "",
-      title: onlineBook.title,
-      author: onlineBook.author,
-      progress: 0,
-      lastRead: 0,
-      tags: onlineBook.tags,
-      coverBg: onlineBook.coverBg,
-      coverLink: "",
-      resourceLink: "",
-    };
+    if (!targetShelf) return null;
 
     try {
-      const savedBook = await BookshelfService.AddBookToShelf(targetShelf.id, bookPayload);
+      const savedBook = await OnlineSourcesService.ImportOnlineNovel({
+        shelfId: targetShelf.id,
+        pluginId: onlineBook.pluginId,
+        novelPath: onlineBook.novelPath,
+        sourceUrl: onlineBook.sourceUrl ?? "",
+        title: onlineBook.title,
+        author: onlineBook.author,
+        coverUrl: onlineBook.coverUrl ?? "",
+        coverBg: onlineBook.coverBg,
+        tags: onlineBook.tags,
+        chapters: onlineBook.chapters ?? [],
+      });
       if (savedBook) {
         const normalized = normalizeBook(savedBook);
+        if (normalized.coverLink) {
+          invalidateBookCover(normalized.id);
+        }
         setShelves((prev) =>
           prev.map((s) =>
             s.id === targetShelf!.id
@@ -623,9 +692,22 @@ export function MainScreen() {
           )
         );
         setImportedBookIds((prev) => new Set(prev).add(onlineBook.id));
+        return normalized;
       }
     } catch (err) {
       console.error("Failed to import online book:", err);
+    }
+    return null;
+  };
+
+  // Import (if needed) and open an online novel directly at a selected chapter
+  const handleOpenOnlineChapter = async (
+    onlineBook: OnlineSourceBook,
+    chapterPath: string,
+  ) => {
+    const saved = await handleImportOnlineBook(onlineBook);
+    if (saved) {
+      await handleOpenReaderForBook(saved, chapterPath);
     }
   };
 
@@ -672,7 +754,10 @@ export function MainScreen() {
             activeTab.type === "browse" ? (
               <BrowseOnline
                 activeShelf={activeShelf}
-                onImportBook={handleImportOnlineBook}
+                onImportBook={async (b) => {
+                  await handleImportOnlineBook(b);
+                }}
+                onOpenChapter={handleOpenOnlineChapter}
                 importedBookIds={importedBookIds}
                 runtimeRefreshKey={onlineRuntimeRefreshKey}
                 onOpenOnlineSettings={() => {
@@ -681,12 +766,24 @@ export function MainScreen() {
                 }}
               />
             ) : activeTab.type === "reader" ? (
-              <EpubReader
-                book={activeTab.book}
-                initialFile={activeTab.file}
-                onBack={() => handleCloseTab(activeTab.id)}
-                onUpdateProgress={handleUpdateBookProgress}
-              />
+              activeTab.book &&
+              (activeTab.book.isOnline ||
+                activeTab.book.resourceLink?.toLowerCase().endsWith(".json")) ? (
+                <OnlineNovelReader
+                  book={activeTab.book}
+                  initialChapterPath={activeTab.initialChapterPath}
+                  onBack={() => handleCloseTab(activeTab.id)}
+                  onUpdateProgress={handleUpdateBookProgress}
+                  onRefreshCover={handleRefreshBookCover}
+                />
+              ) : (
+                <EpubReader
+                  book={activeTab.book}
+                  initialFile={activeTab.file}
+                  onBack={() => handleCloseTab(activeTab.id)}
+                  onUpdateProgress={handleUpdateBookProgress}
+                />
+              )
             ) : (
               <BookshelfContent
                 shelf={activeShelf}
@@ -699,6 +796,11 @@ export function MainScreen() {
                 onOpenReader={() => handleOpenGeneralReader()}
                 onEditBookRequest={handleOpenEditBook}
                 onSetCustomCoverRequest={handleSetCustomCoverRequest}
+                onRefreshCoverRequest={(book) => {
+                  void handleRefreshBookCover(book).catch((err) => {
+                    console.warn("Failed to refresh online cover:", err);
+                  });
+                }}
                 onMoveBook={handleMoveBook}
                 onRemoveBookRequest={(shelf, book) => setRemovingBook({ shelf, book })}
               />

@@ -9,6 +9,7 @@ import {
   LibraryIcon,
   PencilIcon,
   PlusIcon,
+  RefreshCwIcon,
   SearchIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -98,6 +99,7 @@ export interface BookshelfContentProps {
   onOpenReader?: () => void;
   onEditBookRequest?: (book: Book) => void;
   onSetCustomCoverRequest?: (book: Book) => void;
+  onRefreshCoverRequest?: (book: Book) => void;
   onMoveBook?: (bookId: string, fromShelfId: string, toShelfId: string) => void;
   onRemoveBookRequest?: (shelf: Bookshelf, book: Book) => void;
 }
@@ -114,6 +116,7 @@ export function BookshelfContent({
   onOpenReader,
   onEditBookRequest,
   onSetCustomCoverRequest,
+  onRefreshCoverRequest,
   onMoveBook,
   onRemoveBookRequest,
 }: BookshelfContentProps) {
@@ -311,6 +314,18 @@ export function BookshelfContent({
                                 <span>Set Custom Cover…</span>
                               </span>
                             </ContextMenu.Item>
+
+                            {book.isOnline && onRefreshCoverRequest && (
+                              <ContextMenu.Item
+                                className={styles.ContextMenuItem}
+                                onClick={() => onRefreshCoverRequest(book)}
+                              >
+                                <span className={styles.ContextMenuItemLabel}>
+                                  <RefreshCwIcon size={14} />
+                                  <span>Refresh Cover from Source</span>
+                                </span>
+                              </ContextMenu.Item>
+                            )}
 
                             <ContextMenu.SubmenuRoot>
                               <ContextMenu.SubmenuTrigger

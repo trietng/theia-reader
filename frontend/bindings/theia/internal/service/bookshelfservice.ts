@@ -66,6 +66,27 @@ export function DeleteBookshelf(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * EnsureBooksDir ensures and returns the managed books directory (creating a temp dir for :memory: DBs).
+ */
+export function EnsureBooksDir(): $CancellablePromise<string> {
+    return $Call.ByID(584428775);
+}
+
+/**
+ * FindOnlineBookBySource returns the existing book ID for a given (pluginID, novelPath), or "" if not found.
+ */
+export function FindOnlineBookBySource(pluginID: string, novelPath: string): $CancellablePromise<string> {
+    return $Call.ByID(3147970493, pluginID, novelPath);
+}
+
+/**
+ * GetBook returns a single book by ID along with its tags.
+ */
+export function GetBook(bookID: string): $CancellablePromise<$models.Book | null> {
+    return $Call.ByID(535229721, bookID);
+}
+
+/**
  * GetBookCover reads the managed cover thumbnail for a book and returns it as a data URL
  * (e.g. "data:image/jpeg;base64,..."), or "" if no cover is stored.
  */
@@ -132,6 +153,20 @@ export function GetDBPath(): $CancellablePromise<string> {
 }
 
 /**
+ * GetImportedOnlineNovelKeys returns "<pluginId>::<novelPath>" keys for all online novels on shelves.
+ */
+export function GetImportedOnlineNovelKeys(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(3150457979);
+}
+
+/**
+ * GetOnlineNovelRef returns the upstream plugin ID and novel path for an imported online book.
+ */
+export function GetOnlineNovelRef(bookID: string): $CancellablePromise<$models.OnlineNovelRef | null> {
+    return $Call.ByID(3066711840, bookID);
+}
+
+/**
  * MoveBook moves a book from one bookshelf to another at position 0.
  */
 export function MoveBook(bookID: string, fromShelfID: string, toShelfID: string): $CancellablePromise<void> {
@@ -181,6 +216,13 @@ export function SaveBookCover(bookID: string, data: string | null): $Cancellable
  */
 export function SaveBookFile(bookID: string, data: string | null): $CancellablePromise<string> {
     return $Call.ByID(3927945294, bookID, data);
+}
+
+/**
+ * SetOnlineNovelRef links a bookshelf book ID to its upstream online plugin ID and novel path.
+ */
+export function SetOnlineNovelRef(bookID: string, pluginID: string, novelPath: string, sourceURL: string): $CancellablePromise<void> {
+    return $Call.ByID(2344438660, bookID, pluginID, novelPath, sourceURL);
 }
 
 /**

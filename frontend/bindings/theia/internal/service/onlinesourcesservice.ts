@@ -52,11 +52,40 @@ export function CheckNode(): $CancellablePromise<$models.NodeCheckResult> {
 }
 
 /**
+ * ClearCachedStubbedChapters deletes locally cached chapter JSON files for chapters marked as STUBBED,
+ * updating playlist.json and returning the count of removed cache files.
+ */
+export function ClearCachedStubbedChapters(bookID: string): $CancellablePromise<$models.ClearStubbedChaptersResult> {
+    return $Call.ByID(4104558236, bookID);
+}
+
+/**
+ * FetchAndSaveOnlineCover downloads a remote cover URL and stores it as a resized WebP via BookshelfService.
+ */
+export function FetchAndSaveOnlineCover(bookID: string, coverURL: string, referer: string): $CancellablePromise<string> {
+    return $Call.ByID(288168346, bookID, coverURL, referer);
+}
+
+/**
+ * FetchOnlineImage downloads an image from coverURL using optional referer headers.
+ */
+export function FetchOnlineImage(imageURL: string, referer: string): $CancellablePromise<string | null> {
+    return $Call.ByID(2350649596, imageURL, referer);
+}
+
+/**
  * GetAuthBrowserArgs returns the CLI flags passed to `lnreader auth` for browser selection,
  * defaulting to `--browser msedge` on Windows when browserExecutablePath is empty.
  */
 export function GetAuthBrowserArgs(): $CancellablePromise<string[] | null> {
     return $Call.ByID(1438307459);
+}
+
+/**
+ * GetImportedOnlineNovelKeys returns "<pluginId>::<novelPath>" keys for all online novels saved on shelves.
+ */
+export function GetImportedOnlineNovelKeys(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(3318899663);
 }
 
 /**
@@ -67,10 +96,25 @@ export function GetLNReaderDir(): $CancellablePromise<string> {
 }
 
 /**
+ * GetOnlineChapter loads a chapter from local JSON cache or fetches it via `@lnreader/cli read`,
+ * storing the result as a per-chapter JSON file and updating playlist.json.
+ */
+export function GetOnlineChapter(bookID: string, chapterPath: string, forceRefetch: boolean): $CancellablePromise<$models.OnlineChapterContent> {
+    return $Call.ByID(2590311396, bookID, chapterPath, forceRefetch);
+}
+
+/**
  * GetOnlineNovelDetail fetches full novel metadata and chapters for a novel in a plugin.
  */
 export function GetOnlineNovelDetail(pluginID: string, novelPath: string, includeChapters: boolean): $CancellablePromise<$models.OnlineNovelDetail> {
     return $Call.ByID(3526067794, pluginID, novelPath, includeChapters);
+}
+
+/**
+ * GetOnlineNovelPlaylist reads the local playlist.json for an imported online novel and verifies local cache status.
+ */
+export function GetOnlineNovelPlaylist(bookID: string): $CancellablePromise<$models.OnlineNovelPlaylist> {
+    return $Call.ByID(2462539365, bookID);
 }
 
 /**
@@ -88,6 +132,14 @@ export function GetSelectedPlugin(): $CancellablePromise<string> {
 }
 
 /**
+ * ImportOnlineNovel adds an online novel to the target shelf, downloads its cover thumbnail (best effort),
+ * persists its online source reference, and initializes its local JSON playlist file (stored in ResourceLink).
+ */
+export function ImportOnlineNovel(req: $models.ImportOnlineNovelRequest): $CancellablePromise<$models.Book | null> {
+    return $Call.ByID(3699437704, req);
+}
+
+/**
  * InstallLNReaderCLI installs @lnreader/cli and @lnreader/cli-browser into ~/.theia-reader/lnreader using npm.
  */
 export function InstallLNReaderCLI(): $CancellablePromise<$models.LNReaderCLICheckResult> {
@@ -102,10 +154,34 @@ export function ListOnlinePlugins(refresh: boolean): $CancellablePromise<$models
 }
 
 /**
+ * RefreshOnlineNovelCover re-fetches the novel's metadata from its source plugin, downloads the cover image,
+ * and updates the locally stored WebP thumbnail for the book.
+ */
+export function RefreshOnlineNovelCover(bookID: string): $CancellablePromise<$models.RefreshOnlineNovelCoverResult> {
+    return $Call.ByID(3236852937, bookID);
+}
+
+/**
+ * RefreshOnlineNovelPlaylist re-fetches the entire chapter list from the source plugin,
+ * reconciles new/updated chapters, marks disappeared chapters as STUBBED, and preserves CACHED
+ * status when a local chapter JSON file still exists.
+ */
+export function RefreshOnlineNovelPlaylist(bookID: string): $CancellablePromise<$models.OnlineNovelPlaylist> {
+    return $Call.ByID(2395733516, bookID);
+}
+
+/**
  * SearchOnlinePlugins searches one plugin (when pluginID is set) or across plugins (optionally filtered by lang).
  */
 export function SearchOnlinePlugins(query: string, pluginID: string, lang: string, page: number, limit: number): $CancellablePromise<$models.OnlinePluginSearchResult[] | null> {
     return $Call.ByID(2278760985, query, pluginID, lang, page, limit);
+}
+
+/**
+ * SetOnlineNovelLastReadChapter records the most recently opened chapter path in playlist.json.
+ */
+export function SetOnlineNovelLastReadChapter(bookID: string, chapterPath: string): $CancellablePromise<void> {
+    return $Call.ByID(2385602588, bookID, chapterPath);
 }
 
 /**

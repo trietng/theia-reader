@@ -68,25 +68,57 @@ function parseGenres(genres: string): string[] {
 
 interface CoverVisualProps {
   src?: string;
+  referer?: string;
   title: string;
   subtitle?: string;
   fallbackBg: string;
   className?: string;
 }
 
-function CoverVisual({ src, title, subtitle, fallbackBg, className }: CoverVisualProps) {
+function CoverVisual({ src, referer, title, subtitle, fallbackBg, className }: CoverVisualProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const showImage = Boolean(src && src.trim() && failedSrc !== src);
+  const [proxySrc, setProxySrc] = useState<{ orig: string; url: string } | null>(null);
+  const attemptedProxyRef = useRef<string | null>(null);
+
+  const effectiveSrc =
+    proxySrc && proxySrc.orig === src ? proxySrc.url : src;
+  const showImage = Boolean(
+    effectiveSrc && effectiveSrc.trim() && failedSrc !== effectiveSrc,
+  );
+
+  const handleImgError = () => {
+    if (
+      src &&
+      effectiveSrc === src &&
+      attemptedProxyRef.current !== src &&
+      (src.startsWith("http://") || src.startsWith("https://"))
+    ) {
+      attemptedProxyRef.current = src;
+      OnlineSourcesService.FetchOnlineImage(src, referer ?? "")
+        .then((b64) => {
+          if (b64) {
+            setProxySrc({ orig: src, url: `data:image/*;base64,${b64}` });
+          } else {
+            setFailedSrc(src);
+          }
+        })
+        .catch(() => {
+          setFailedSrc(src);
+        });
+      return;
+    }
+    setFailedSrc(effectiveSrc ?? null);
+  };
 
   if (showImage) {
     return (
       <div className={`${styles.CoverImageFrame} ${className ?? ""}`}>
         <img
-          src={src}
+          src={effectiveSrc}
           alt={title}
           loading="lazy"
           className={styles.CoverImage}
-          onError={() => setFailedSrc(src ?? null)}
+          onError={handleImgError}
         />
       </div>
     );
@@ -103,7 +135,8 @@ function CoverVisual({ src, title, subtitle, fallbackBg, className }: CoverVisua
 
 export interface BrowseOnlineProps {
   activeShelf: Bookshelf | null;
-  onImportBook: (book: OnlineSourceBook) => void;
+  onImportBook: (book: OnlineSourceBook) => Promise<void> | void;
+  onOpenChapter?: (book: OnlineSourceBook, chapterPath: string) => Promise<void> | void;
   importedBookIds: Set<string>;
   runtimeRefreshKey?: number;
   onOpenOnlineSettings?: () => void;
@@ -112,6 +145,7 @@ export interface BrowseOnlineProps {
 export function BrowseOnline({
   activeShelf,
   onImportBook,
+  onOpenChapter,
   importedBookIds,
   runtimeRefreshKey = 0,
   onOpenOnlineSettings,
@@ -151,6 +185,8 @@ export function BrowseOnline({
   const [detailError, setDetailError] = useState("");
   const [detailNeedsAuthPluginId, setDetailNeedsAuthPluginId] = useState("");
   const [chapterFilter, setChapterFilter] = useState("");
+  const [isImportingDetail, setIsImportingDetail] = useState(false);
+  const [openingChapterPath, setOpeningChapterPath] = useState<string | null>(null);
 
   const searchInputId = useId();
   const runtimeSeqRef = useRef(0);
@@ -483,8 +519,8 @@ export function BrowseOnline({
     }
   };
 
-  const handleAddNovelToShelf = () => {
-    if (!selectedNovel) return;
+  const buildOnlineSourceBook = (): OnlineSourceBook | null => {
+    if (!selectedNovel) return null;
     const id = novelKey(selectedNovel.pluginId, selectedNovel.path);
     const title = novelDetail?.name || selectedNovel.name;
     const author = novelDetail?.author || activePlugin?.name || selectedNovel.pluginId;
@@ -494,15 +530,45 @@ export function BrowseOnline({
       selectedNovel.pluginId;
     const genres = parseGenres(novelDetail?.genres || "");
     const tags = genres.length > 0 ? genres : [sourceName];
+    const coverUrl = novelDetail?.cover || selectedNovel.cover || "";
 
-    onImportBook({
+    return {
       id,
+      pluginId: selectedNovel.pluginId,
+      novelPath: selectedNovel.path,
+      sourceUrl: novelDetail?.url || "",
       title,
       author,
       source: sourceName,
       tags,
       coverBg: coverBgFromKey(id),
-    });
+      coverUrl,
+      chapters: novelDetail?.chapters ?? [],
+    };
+  };
+
+  const handleAddNovelToShelf = async () => {
+    const payload = buildOnlineSourceBook();
+    if (!payload || isImportingDetail) return;
+    setIsImportingDetail(true);
+    try {
+      await onImportBook(payload);
+    } finally {
+      setIsImportingDetail(false);
+    }
+  };
+
+  const handleOpenChapterFromDetail = async (chapterPath: string) => {
+    const payload = buildOnlineSourceBook();
+    if (!payload || isImportingDetail || !onOpenChapter) return;
+    setIsImportingDetail(true);
+    setOpeningChapterPath(chapterPath);
+    try {
+      await onOpenChapter(payload, chapterPath);
+    } finally {
+      setIsImportingDetail(false);
+      setOpeningChapterPath(null);
+    }
   };
 
   const filteredChapters = useMemo(() => {
@@ -970,6 +1036,7 @@ export function BrowseOnline({
                       <div className={styles.NovelCoverWrap}>
                         <CoverVisual
                           src={novel.cover}
+                          referer={pluginMap.get(novel.pluginId)?.url}
                           title={novel.name}
                           subtitle={sourceLabel}
                           fallbackBg={coverBgFromKey(key)}
@@ -1095,6 +1162,7 @@ export function BrowseOnline({
                     <div className={styles.DetailCoverBox}>
                       <CoverVisual
                         src={novelDetail.cover || selectedNovel?.cover}
+                        referer={novelDetail.url || pluginMap.get(novelDetail.pluginId)?.url}
                         title={novelDetail.name}
                         subtitle={novelDetail.author}
                         fallbackBg={coverBgFromKey(selectedDetailKey)}
@@ -1163,14 +1231,33 @@ export function BrowseOnline({
                             : "No chapters match your filter."}
                         </p>
                       ) : (
-                        filteredChapters.map((ch, idx) => (
-                          <div key={`${ch.path}-${idx}`} className={styles.ChapterRow}>
-                            <span className={styles.ChapterName}>{ch.name}</span>
-                            {ch.releaseTime && (
-                              <span className={styles.ChapterDate}>{ch.releaseTime}</span>
-                            )}
-                          </div>
-                        ))
+                        filteredChapters.map((ch, idx) => {
+                          const isOpeningThis = openingChapterPath === ch.path;
+                          return (
+                            <button
+                              key={`${ch.path}-${idx}`}
+                              type="button"
+                              className={styles.ChapterRowBtn}
+                              disabled={isImportingDetail || !onOpenChapter}
+                              onClick={() => void handleOpenChapterFromDetail(ch.path)}
+                              title={`Open "${ch.name}" in reader`}
+                            >
+                              <span className={styles.ChapterName}>{ch.name}</span>
+                              <span className={styles.ChapterRowRight}>
+                                {ch.releaseTime && (
+                                  <span className={styles.ChapterDate}>{ch.releaseTime}</span>
+                                )}
+                                {isOpeningThis ? (
+                                  <LoaderCircleIcon size={13} className={styles.SpinIcon} />
+                                ) : (
+                                  onOpenChapter && (
+                                    <span className={styles.ChapterOpenHint}>Read</span>
+                                  )
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })
                       )}
                     </div>
                   </div>
@@ -1181,19 +1268,38 @@ export function BrowseOnline({
             <div className={styles.DetailFooter}>
               <span className={styles.DetailShelfNote}>
                 {activeShelf
-                  ? `Target shelf: "${activeShelf.name}" (metadata only)`
-                  : "Will add to default shelf (metadata only)"}
+                  ? `Target shelf: "${activeShelf.name}" • Saves cover & chapter playlist`
+                  : "Will add to default shelf • Saves cover & chapter playlist"}
               </span>
               <div className={styles.DetailFooterActions}>
+                {onOpenChapter && (novelDetail?.chapters?.length ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    className={styles.SecondaryBtn}
+                    disabled={!selectedNovel || isLoadingDetail || isImportingDetail}
+                    onClick={() => {
+                      const first = novelDetail?.chapters?.[0];
+                      if (first) void handleOpenChapterFromDetail(first.path);
+                    }}
+                  >
+                    <BookOpenIcon size={14} />
+                    <span>Read First Chapter</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className={`${styles.DetailImportBtn} ${
                     isDetailAdded ? styles.ImportBtnSuccess : ""
                   }`}
-                  onClick={handleAddNovelToShelf}
-                  disabled={!selectedNovel || isLoadingDetail || isDetailAdded}
+                  onClick={() => void handleAddNovelToShelf()}
+                  disabled={!selectedNovel || isLoadingDetail || isDetailAdded || isImportingDetail}
                 >
-                  {isDetailAdded ? (
+                  {isImportingDetail ? (
+                    <>
+                      <LoaderCircleIcon size={14} className={styles.SpinIcon} />
+                      <span>Saving…</span>
+                    </>
+                  ) : isDetailAdded ? (
                     <>
                       <CheckIcon size={14} />
                       <span>Added to Shelf</span>

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -145,10 +146,14 @@ type OnlineSourcesService struct {
 	mu                sync.Mutex
 	kvMu              sync.Mutex
 	authMu            sync.Mutex
+	novelLocksMu      sync.Mutex
+	novelLocks        map[string]*sync.Mutex
 	lnreaderDir       string
 	db                *sql.DB
+	bookshelf         *BookshelfService
 	kv                *KVStore
 	configService     *ConfigService
+	httpClient        *http.Client
 	lookPath          func(file string) (string, error)
 	runNodeVersion    func(ctx context.Context, nodePath string) (string, error)
 	runNPMInstall     func(ctx context.Context, npmPath string, dir string, pkgs ...string) (string, error)
@@ -182,11 +187,7 @@ func NewOnlineSourcesServiceWithDeps(bookshelf *BookshelfService, kv *KVStore, c
 	if err != nil {
 		return nil, err
 	}
-	var db *sql.DB
-	if bookshelf != nil {
-		db = bookshelf.db
-	}
-	return NewOnlineSourcesServiceWithDirAndDeps(lnreaderDir, db, kv, config)
+	return NewOnlineSourcesServiceWithDirAndBookshelf(lnreaderDir, bookshelf, kv, config)
 }
 
 // NewOnlineSourcesServiceWithDir initializes OnlineSourcesService with a custom directory.
@@ -198,6 +199,21 @@ func NewOnlineSourcesServiceWithDir(lnreaderDir string) (*OnlineSourcesService, 
 // SQLite DB handle, and KVStore.
 func NewOnlineSourcesServiceWithDirAndStores(lnreaderDir string, db *sql.DB, kv *KVStore) (*OnlineSourcesService, error) {
 	return NewOnlineSourcesServiceWithDirAndDeps(lnreaderDir, db, kv, nil)
+}
+
+// NewOnlineSourcesServiceWithDirAndBookshelf initializes OnlineSourcesService with a custom directory,
+// BookshelfService, KVStore, and ConfigService.
+func NewOnlineSourcesServiceWithDirAndBookshelf(lnreaderDir string, bookshelf *BookshelfService, kv *KVStore, config *ConfigService) (*OnlineSourcesService, error) {
+	var db *sql.DB
+	if bookshelf != nil {
+		db = bookshelf.db
+	}
+	svc, err := NewOnlineSourcesServiceWithDirAndDeps(lnreaderDir, db, kv, config)
+	if err != nil {
+		return nil, err
+	}
+	svc.bookshelf = bookshelf
+	return svc, nil
 }
 
 // NewOnlineSourcesServiceWithDirAndDeps initializes OnlineSourcesService with a custom directory,
@@ -217,10 +233,12 @@ func NewOnlineSourcesServiceWithDirAndDeps(lnreaderDir string, db *sql.DB, kv *K
 		}
 	}
 	return &OnlineSourcesService{
+		novelLocks:        make(map[string]*sync.Mutex),
 		lnreaderDir:       lnreaderDir,
 		db:                db,
 		kv:                kv,
 		configService:     config,
+		httpClient:        &http.Client{Timeout: 20 * time.Second},
 		lookPath:          exec.LookPath,
 		runNodeVersion:    defaultRunNodeVersion,
 		runNPMInstall:     defaultRunNPMInstall,

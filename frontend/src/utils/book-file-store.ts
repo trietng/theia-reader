@@ -22,6 +22,15 @@ export function subscribeBookCover(
   };
 }
 
+/**
+ * Invalidates the cached cover data URL for a book and notifies active cover listeners.
+ */
+export function invalidateBookCover(bookId: string): void {
+  if (!bookId) return;
+  coverUrlCache.delete(bookId);
+  coverListeners.get(bookId)?.forEach((fn) => fn());
+}
+
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   const chunkSize = 0x8000;

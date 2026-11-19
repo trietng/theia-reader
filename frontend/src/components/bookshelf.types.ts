@@ -1,3 +1,5 @@
+import type { OnlineChapter } from "../../bindings/theia/internal/service";
+
 export const DEFAULT_COVER_BG = "#2b3a42";
 
 const HEX_COLOR_REGEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
@@ -19,6 +21,7 @@ export interface Book {
   coverBg: string;
   coverLink?: string;
   resourceLink?: string;
+  isOnline?: boolean;
 }
 
 /**
@@ -77,13 +80,19 @@ export interface TabItem {
   shelfId?: string;
   book?: Book;
   file?: File | Blob;
+  initialChapterPath?: string;
 }
 
 export interface OnlineSourceBook {
   id: string;
+  pluginId: string;
+  novelPath: string;
+  sourceUrl?: string;
   title: string;
   author: string;
   source: string;
   tags: string[];
   coverBg: string;
+  coverUrl?: string;
+  chapters?: OnlineChapter[];
 }
