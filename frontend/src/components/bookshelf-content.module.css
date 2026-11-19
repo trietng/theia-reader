@@ -1,0 +1,717 @@
+/* ── Bookshelf Content Right Container Module Styles ───────────────────
+   Follows DESIGN.md:
+   - Literary canvas with 1:1.48 book ratio
+   - Terracotta (#8c4a32) primary accents & Sage Slate (#5b7065) progress
+   - Hanken Grotesk for UI & Literata for literary editorial typography
+   - All class names in PascalCase
+   ──────────────────────────────────────────────────────────────────── */
+
+.ContentRoot {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background-color: var(--color-surface, #f8f9fd);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+:global([data-theme="dark"]) .ContentRoot,
+:global(.dark) .ContentRoot {
+  background-color: #1a1c1e;
+}
+
+/* ── Header ──────────────────────────────────────────────────────────── */
+
+.Header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24px 32px 18px 32px;
+  border-bottom: 1px solid var(--color-border, #e2ddd2);
+  background-color: var(--color-surface, #f8f9fd);
+  box-sizing: border-box;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+:global([data-theme="dark"]) .Header,
+:global(.dark) .Header {
+  background-color: #1a1c1e;
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+.HeaderLeft {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.HeaderTitleGroup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ShelfHeading {
+  margin: 0;
+  font-family: 'Literata', Georgia, serif;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 36px;
+  letter-spacing: -0.015em;
+  color: #24272a;
+}
+
+:global([data-theme="dark"]) .ShelfHeading,
+:global(.dark) .ShelfHeading {
+  color: #dcd7ce;
+}
+
+.ShelfSubtitle {
+  margin: 0;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+  color: #858076;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+:global([data-theme="dark"]) .ShelfSubtitle,
+:global(.dark) .ShelfSubtitle {
+  color: #797368;
+}
+
+.HeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.SearchBar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 200px;
+}
+
+.SearchIcon {
+  position: absolute;
+  left: 10px;
+  color: #858076;
+  pointer-events: none;
+}
+
+:global([data-theme="dark"]) .SearchIcon,
+:global(.dark) .SearchIcon {
+  color: #797368;
+}
+
+.SearchInput {
+  width: 100%;
+  height: 34px;
+  padding: 0 12px 0 32px;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  color: #24272a;
+  background-color: #f4f0e6;
+  border: 1px solid #ddd7c8;
+  border-radius: 0.25rem;
+  outline: none;
+  box-sizing: border-box;
+  transition: all 0.15s ease;
+}
+
+:global([data-theme="dark"]) .SearchInput,
+:global(.dark) .SearchInput {
+  color: #dcd7ce;
+  background-color: #1f2226;
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.SearchInput::placeholder {
+  color: #858076;
+}
+
+:global([data-theme="dark"]) .SearchInput::placeholder,
+:global(.dark) .SearchInput::placeholder {
+  color: #797368;
+}
+
+.SearchInput:focus {
+  background-color: #ffffff;
+  border-color: #8c4a32;
+  box-shadow: 0 0 0 1px rgba(140, 74, 50, 0.25);
+  width: 240px;
+}
+
+:global([data-theme="dark"]) .SearchInput:focus,
+:global(.dark) .SearchInput:focus {
+  background-color: #1a1c1e;
+  border-color: #d47a5b;
+  box-shadow: 0 0 0 1px rgba(212, 122, 91, 0.3);
+}
+
+/* ── Buttons ─────────────────────────────────────────────────────────── */
+
+.PrimaryBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  background-color: #8c4a32;
+  color: #ffffff;
+  border: none;
+  border-radius: 0.25rem;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+:global([data-theme="dark"]) .PrimaryBtn,
+:global(.dark) .PrimaryBtn {
+  background-color: #d47a5b;
+}
+
+.PrimaryBtn:hover {
+  background-color: #763d28;
+}
+
+:global([data-theme="dark"]) .PrimaryBtn:hover,
+:global(.dark) .PrimaryBtn:hover {
+  background-color: #b86043;
+}
+
+.SecondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  background-color: transparent;
+  color: #24272a;
+  border: 1px solid #e2ddd2;
+  border-radius: 0.25rem;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+:global([data-theme="dark"]) .SecondaryBtn,
+:global(.dark) .SecondaryBtn {
+  color: #dcd7ce;
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.SecondaryBtn:hover {
+  background-color: #eceef2;
+  border-color: rgba(217, 194, 186, 0.7);
+}
+
+:global([data-theme="dark"]) .SecondaryBtn:hover,
+:global(.dark) .SecondaryBtn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.DeleteBtn {
+  color: #ba1a1a;
+}
+
+.DeleteBtn:hover {
+  background-color: rgba(186, 26, 26, 0.08);
+  color: #ba1a1a;
+}
+
+/* ── Scroll Area & Grid ──────────────────────────────────────────────── */
+
+.ScrollArea {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  min-height: 0;
+  padding: 32px 36px 64px 36px;
+  box-sizing: border-box;
+}
+
+.Surface {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  gap: 40px;
+  box-sizing: border-box;
+}
+
+.BookGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 28px 24px;
+  position: relative;
+}
+
+.PlankLedge {
+  position: relative;
+  margin-top: 12px;
+  height: 8px;
+  background: #e2ddd2;
+  border-radius: 2px;
+  box-shadow: 0 3px 6px rgba(36, 39, 42, 0.06);
+  border-top: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+:global([data-theme="dark"]) .PlankLedge,
+:global(.dark) .PlankLedge {
+  background: rgba(255, 255, 255, 0.08);
+  border-top-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.3);
+}
+
+/* ── Book Card (Cards in DESIGN.md) ──────────────────────────────────── */
+
+.BookCard {
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1);
+  outline: none;
+}
+
+.BookCard:hover {
+  transform: translateY(-4px);
+}
+
+.BookCoverWrapper {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1.48;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  box-shadow:
+    0 4px 10px rgba(36, 39, 42, 0.08),
+    0 1px 3px rgba(36, 39, 42, 0.05);
+  transition: box-shadow 0.2s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.BookCard:hover .BookCoverWrapper {
+  box-shadow:
+    0 8px 24px rgba(36, 39, 42, 0.14),
+    0 2px 6px rgba(36, 39, 42, 0.08);
+}
+
+:global([data-theme="dark"]) .BookCoverWrapper,
+:global(.dark) .BookCoverWrapper {
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+
+:global([data-theme="dark"]) .BookCard:hover .BookCoverWrapper,
+:global(.dark) .BookCard:hover .BookCoverWrapper {
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.7);
+}
+
+.BookCover {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px 14px;
+  box-sizing: border-box;
+  position: relative;
+  box-shadow:
+    inset 1px 0 2px rgba(255, 255, 255, 0.25),
+    inset -1px 0 2px rgba(0, 0, 0, 0.35);
+}
+
+.BookSpine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 9px;
+  width: 1.5px;
+  background: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0.25),
+    rgba(255, 255, 255, 0.15)
+  );
+  pointer-events: none;
+}
+
+.BookCoverContent {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 6px;
+}
+
+.BookCoverWrapperHasImage,
+:global([data-theme="dark"]) .BookCoverWrapperHasImage,
+:global(.dark) .BookCoverWrapperHasImage {
+  box-shadow: none;
+  background: transparent;
+}
+
+.BookCard:hover .BookCoverWrapperHasImage,
+:global([data-theme="dark"]) .BookCard:hover .BookCoverWrapperHasImage,
+:global(.dark) .BookCard:hover .BookCoverWrapperHasImage {
+  box-shadow: none;
+}
+
+.BookCoverImageFrame {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.BookCoverImage {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+  border-radius: 0.5rem;
+  box-shadow:
+    0 4px 10px rgba(36, 39, 42, 0.08),
+    0 1px 3px rgba(36, 39, 42, 0.05);
+}
+
+:global([data-theme="dark"]) .BookCoverImage,
+:global(.dark) .BookCoverImage {
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+
+.BookCoverTagList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.BookCoverTag {
+  align-self: flex-start;
+  padding: 2px 6px;
+  border-radius: 9999px;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  backdrop-filter: blur(4px);
+}
+
+.BookCoverTitle {
+  margin: 0;
+  font-family: 'Literata', Georgia, serif;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  color: #ffffff;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.BookCoverAuthor {
+  margin: 0;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.85);
+  letter-spacing: 0.02em;
+}
+
+.BookCardInfo {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.BookTitle {
+  margin: 0;
+  font-family: 'Literata', Georgia, serif;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  color: #24272a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:global([data-theme="dark"]) .BookTitle,
+:global(.dark) .BookTitle {
+  color: #dcd7ce;
+}
+
+.BookAuthor {
+  margin: 0;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 12px;
+  font-weight: 400;
+  color: #858076;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:global([data-theme="dark"]) .BookAuthor,
+:global(.dark) .BookAuthor {
+  color: #797368;
+}
+
+.BookMetaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 11px;
+}
+
+.ProgressBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 9999px;
+  background-color: rgba(91, 112, 101, 0.15);
+  color: #5b7065;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+:global([data-theme="dark"]) .ProgressBadge,
+:global(.dark) .ProgressBadge {
+  background-color: rgba(126, 153, 139, 0.18);
+  color: #7e998b;
+}
+
+.LastRead {
+  color: #858076;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 11px;
+}
+
+:global([data-theme="dark"]) .LastRead,
+:global(.dark) .LastRead {
+  color: #797368;
+}
+
+/* ── Empty State ─────────────────────────────────────────────────────── */
+
+.EmptyContainer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 32px;
+  text-align: center;
+  width: 100%;
+  max-width: 440px;
+  margin: auto;
+  border: 1px dashed #e2ddd2;
+  border-radius: 0.5rem;
+  background-color: #f0ece1;
+  box-sizing: border-box;
+}
+
+:global([data-theme="dark"]) .EmptyContainer,
+:global(.dark) .EmptyContainer {
+  border-color: rgba(255, 255, 255, 0.1);
+  background-color: #141517;
+}
+
+.EmptyIconWrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 9999px;
+  background-color: rgba(140, 74, 50, 0.12);
+  color: #8c4a32;
+  margin-bottom: 16px;
+}
+
+:global([data-theme="dark"]) .EmptyIconWrapper,
+:global(.dark) .EmptyIconWrapper {
+  background-color: rgba(212, 122, 91, 0.18);
+  color: #d47a5b;
+}
+
+.EmptyTitle {
+  margin: 0 0 6px 0;
+  font-family: 'Literata', Georgia, serif;
+  font-size: 18px;
+  font-weight: 600;
+  color: #24272a;
+}
+
+:global([data-theme="dark"]) .EmptyTitle,
+:global(.dark) .EmptyTitle {
+  color: #dcd7ce;
+}
+
+.EmptyDescription {
+  margin: 0 0 20px 0;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  line-height: 19px;
+  color: #53433e;
+}
+
+:global([data-theme="dark"]) .EmptyDescription,
+:global(.dark) .EmptyDescription {
+  color: #a89f91;
+}
+
+.EmptyActionBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  background-color: #8c4a32;
+  color: #ffffff;
+  border: none;
+  border-radius: 0.25rem;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+:global([data-theme="dark"]) .EmptyActionBtn,
+:global(.dark) .EmptyActionBtn {
+  background-color: #d47a5b;
+}
+
+.EmptyActionBtn:hover {
+  background-color: #763d28;
+}
+
+:global([data-theme="dark"]) .EmptyActionBtn:hover,
+:global(.dark) .EmptyActionBtn:hover {
+  background-color: #b86043;
+}
+
+/* ── Book Card Context Menu ── */
+.ContextMenuPositioner {
+  outline: 0;
+  z-index: 100;
+}
+
+.ContextMenuPopup {
+  --cm-bg: #ffffff;
+  --cm-border: rgba(217, 194, 186, 0.45);
+  --cm-shadow: 0 2px 4px rgba(36, 39, 42, 0.04), 0 8px 24px rgba(36, 39, 42, 0.1);
+  --cm-text: #191c1f;
+  --cm-text-muted: #53433e;
+  --cm-item-hover: #eceef2;
+  --cm-separator: rgba(217, 194, 186, 0.45);
+  --cm-danger: #ba1a1a;
+  --cm-danger-hover: rgba(186, 26, 26, 0.08);
+
+  box-sizing: border-box;
+  outline: 0;
+  padding: 4px;
+  min-width: 196px;
+  border-radius: 0.5rem;
+  border: 1px solid var(--cm-border);
+  background-color: var(--cm-bg);
+  color: var(--cm-text);
+  box-shadow: var(--cm-shadow);
+  transform-origin: var(--transform-origin);
+  transition: transform 100ms ease-out, opacity 100ms ease-out;
+}
+
+.ContextMenuPopup[data-starting-style],
+.ContextMenuPopup[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.98);
+}
+
+:global([data-theme="dark"]) .ContextMenuPopup,
+:global(.dark) .ContextMenuPopup {
+  --cm-bg: #1c1e21;
+  --cm-border: rgba(255, 255, 255, 0.12);
+  --cm-shadow: 0 4px 20px rgba(0, 0, 0, 0.55);
+  --cm-text: #dcd7ce;
+  --cm-text-muted: #a89f91;
+  --cm-item-hover: rgba(255, 255, 255, 0.08);
+  --cm-separator: rgba(255, 255, 255, 0.12);
+  --cm-danger: #ffb4ab;
+  --cm-danger-hover: rgba(255, 180, 171, 0.12);
+}
+
+.ContextMenuItem {
+  outline: 0;
+  cursor: pointer;
+  user-select: none;
+  padding: 7px 10px;
+  border-radius: 0.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--cm-text);
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.ContextMenuItemLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ContextMenuItem:hover,
+.ContextMenuItem[data-highlighted],
+.ContextMenuItem[data-popup-open] {
+  background-color: var(--cm-item-hover);
+}
+
+.ContextMenuItem[data-disabled] {
+  color: var(--cm-text-muted);
+  opacity: 0.45;
+  cursor: not-allowed;
+  background-color: transparent;
+}
+
+.ContextMenuItemDanger {
+  color: var(--cm-danger);
+}
+
+.ContextMenuItemDanger:hover,
+.ContextMenuItemDanger[data-highlighted] {
+  background-color: var(--cm-danger-hover);
+}
+
+.ContextMenuSeparator {
+  height: 1px;
+  background-color: var(--cm-separator);
+  margin: 4px 0;
+}

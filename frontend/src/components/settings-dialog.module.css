@@ -1,0 +1,698 @@
+.Backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(25, 28, 31, 0.45);
+  backdrop-filter: blur(2px);
+  z-index: 1000;
+  transition: opacity 0.15s ease-out;
+}
+
+.Backdrop[data-starting-style],
+.Backdrop[data-ending-style] {
+  opacity: 0;
+}
+
+:global([data-theme="dark"]) .Backdrop,
+:global(.dark) .Backdrop {
+  background-color: rgba(0, 0, 0, 0.65);
+}
+
+.Popup {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 92%;
+  max-width: 640px;
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  background-color: #ffffff;
+  border: 1px solid #e2ddd2;
+  border-radius: 0.5rem;
+  box-shadow: 0 8px 16px rgba(36, 39, 42, 0.06), 0 20px 48px rgba(36, 39, 42, 0.14);
+  color: #24272a;
+  z-index: 1001;
+  overflow: hidden;
+  outline: none;
+  transition: opacity 0.15s ease-out, transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+
+  --rac-border: rgba(217, 194, 186, 0.6);
+  --rac-hover: #eceef2;
+  --rac-active-bg: rgba(140, 74, 50, 0.12);
+  --rac-primary: #8c4a32;
+  --rac-track-bg: rgba(134, 115, 109, 0.22);
+}
+
+.Popup[data-starting-style],
+.Popup[data-ending-style] {
+  opacity: 0;
+  transform: translate(-50%, -48%) scale(0.98);
+}
+
+:global([data-theme="dark"]) .Popup,
+:global(.dark) .Popup {
+  background-color: #1c1e21;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);
+  color: #dcd7ce;
+
+  --rac-border: rgba(255, 255, 255, 0.14);
+  --rac-hover: rgba(255, 255, 255, 0.08);
+  --rac-active-bg: rgba(212, 122, 91, 0.2);
+  --rac-primary: #d47a5b;
+  --rac-track-bg: rgba(255, 255, 255, 0.16);
+}
+
+.Header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-bottom: 1px solid rgba(217, 194, 186, 0.45);
+  flex-shrink: 0;
+}
+
+:global([data-theme="dark"]) .Header,
+:global(.dark) .Header {
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+.Title {
+  margin: 0;
+  font-family: 'Literata', Georgia, serif;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.CloseBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  border: none;
+  border-radius: 0.25rem;
+  color: #53433e;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+:global([data-theme="dark"]) .CloseBtn,
+:global(.dark) .CloseBtn {
+  color: #a89f91;
+}
+
+.CloseBtn:hover {
+  background-color: #e7e8ec;
+  color: #24272a;
+}
+
+:global([data-theme="dark"]) .CloseBtn:hover,
+:global(.dark) .CloseBtn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #dcd7ce;
+}
+
+.TabsRoot {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.TabsList {
+  width: 176px;
+  flex-shrink: 0;
+  padding: 12px 8px;
+  background-color: #f6f4ee;
+  border-right: 1px solid rgba(217, 194, 186, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+:global([data-theme="dark"]) .TabsList,
+:global(.dark) .TabsList {
+  background-color: #141517;
+  border-right-color: rgba(255, 255, 255, 0.1);
+}
+
+.TabTrigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: #53433e;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  outline: none;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+:global([data-theme="dark"]) .TabTrigger,
+:global(.dark) .TabTrigger {
+  color: #a89f91;
+}
+
+.TabTrigger:hover {
+  background-color: rgba(134, 115, 109, 0.1);
+  color: #24272a;
+}
+
+:global([data-theme="dark"]) .TabTrigger:hover,
+:global(.dark) .TabTrigger:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #dcd7ce;
+}
+
+.TabTrigger[data-active] {
+  background-color: rgba(140, 74, 50, 0.12);
+  color: #8c4a32;
+  font-weight: 600;
+}
+
+:global([data-theme="dark"]) .TabTrigger[data-active],
+:global(.dark) .TabTrigger[data-active] {
+  background-color: rgba(212, 122, 91, 0.18);
+  color: #d47a5b;
+}
+
+.TabPanels {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.TabPanel {
+  grid-area: 1 / 1;
+  min-height: 0;
+  padding: 18px 20px;
+  overflow-y: auto;
+  font-family: 'Hanken Grotesk', sans-serif;
+}
+
+.TabPanel[hidden] {
+  display: none;
+}
+
+.ReadingPanel[hidden] {
+  /* Keep Reading Defaults in layout flow so its height sets the dialog's min-height. */
+  display: block;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.PanelHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.PanelTitle {
+  margin: 0 0 4px 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.PanelDesc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: #53433e;
+}
+
+:global([data-theme="dark"]) .PanelDesc,
+:global(.dark) .PanelDesc {
+  color: #a89f91;
+}
+
+.SettingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border-radius: 0.375rem;
+  border: 1px solid rgba(217, 194, 186, 0.45);
+  background-color: #faf9f5;
+}
+
+:global([data-theme="dark"]) .SettingRow,
+:global(.dark) .SettingRow {
+  border-color: rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.03);
+}
+
+.SettingRowTitle {
+  font-size: 13.5px;
+  font-weight: 600;
+  margin: 0 0 2px 0;
+}
+
+.SettingRowSub {
+  font-size: 12px;
+  color: #53433e;
+  margin: 0;
+}
+
+:global([data-theme="dark"]) .SettingRowSub,
+:global(.dark) .SettingRowSub {
+  color: #a89f91;
+}
+
+/* ── Base UI Switch ── */
+.SwitchRoot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 40px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 9999px;
+  background-color: #d6d0c4;
+  border: none;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease;
+  box-sizing: border-box;
+}
+
+:global([data-theme="dark"]) .SwitchRoot,
+:global(.dark) .SwitchRoot {
+  background-color: rgba(255, 255, 255, 0.2);
+}
+
+.SwitchRoot[data-checked] {
+  background-color: #8c4a32;
+}
+
+:global([data-theme="dark"]) .SwitchRoot[data-checked],
+:global(.dark) .SwitchRoot[data-checked] {
+  background-color: #d47a5b;
+}
+
+.SwitchThumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s ease;
+}
+
+.SwitchRoot[data-checked] .SwitchThumb {
+  transform: translateX(18px);
+}
+
+.ResetBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 0.25rem;
+  border: 1px solid rgba(217, 194, 186, 0.6);
+  background: transparent;
+  color: inherit;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease;
+}
+
+.ResetBtn:hover:not(:disabled) {
+  background-color: #eceef2;
+}
+
+.ResetBtn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+:global([data-theme="dark"]) .ResetBtn,
+:global(.dark) .ResetBtn {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+:global([data-theme="dark"]) .ResetBtn:hover:not(:disabled),
+:global(.dark) .ResetBtn:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.RuntimeStack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.RuntimeCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 0.375rem;
+  border: 1px solid rgba(217, 194, 186, 0.45);
+  background-color: #faf9f5;
+}
+
+.RuntimeCardDisabled {
+  opacity: 0.72;
+}
+
+:global([data-theme="dark"]) .RuntimeCard,
+:global(.dark) .RuntimeCard {
+  border-color: rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.03);
+}
+
+.RuntimeCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.RuntimeDetails {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(217, 194, 186, 0.35);
+}
+
+:global([data-theme="dark"]) .RuntimeDetails,
+:global(.dark) .RuntimeDetails {
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+.RuntimeHint {
+  margin: 0;
+  font-size: 12px;
+  color: #53433e;
+}
+
+:global([data-theme="dark"]) .RuntimeHint,
+:global(.dark) .RuntimeHint {
+  color: #a89f91;
+}
+
+.RuntimeError {
+  margin: 0;
+  font-size: 12px;
+  color: #b42318;
+  word-break: break-word;
+}
+
+:global([data-theme="dark"]) .RuntimeError,
+:global(.dark) .RuntimeError {
+  color: #f97066;
+}
+
+.RuntimeActionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.RuntimeStatusText {
+  min-width: 0;
+  flex: 1;
+}
+
+.RuntimeActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.RuntimeUpdateText {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #8c4a32;
+}
+
+:global([data-theme="dark"]) .RuntimeUpdateText,
+:global(.dark) .RuntimeUpdateText {
+  color: #d47a5b;
+}
+
+.PathInputRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.PathInput {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 0.25rem;
+  border: 1px solid rgba(217, 194, 186, 0.65);
+  background-color: #ffffff;
+  color: #24272a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.PathInput:focus {
+  border-color: #8c4a32;
+}
+
+:global([data-theme="dark"]) .PathInput,
+:global(.dark) .PathInput {
+  background-color: #141517;
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #dcd7ce;
+}
+
+:global([data-theme="dark"]) .PathInput:focus,
+:global(.dark) .PathInput:focus {
+  border-color: #d47a5b;
+}
+
+.InlineCode {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 0.2rem;
+  background-color: rgba(134, 115, 109, 0.14);
+}
+
+:global([data-theme="dark"]) .InlineCode,
+:global(.dark) .InlineCode {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.StatusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.StatusOk {
+  background-color: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+}
+
+:global([data-theme="dark"]) .StatusOk,
+:global(.dark) .StatusOk {
+  background-color: rgba(74, 222, 128, 0.16);
+  color: #4ade80;
+}
+
+.StatusWarn {
+  background-color: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+}
+
+:global([data-theme="dark"]) .StatusWarn,
+:global(.dark) .StatusWarn {
+  background-color: rgba(251, 191, 36, 0.18);
+  color: #fbbf24;
+}
+
+.StatusError {
+  background-color: rgba(220, 38, 38, 0.12);
+  color: #b91c1c;
+}
+
+:global([data-theme="dark"]) .StatusError,
+:global(.dark) .StatusError {
+  background-color: rgba(248, 113, 113, 0.18);
+  color: #f87171;
+}
+
+.StatusMuted {
+  background-color: rgba(134, 115, 109, 0.14);
+  color: #53433e;
+}
+
+:global([data-theme="dark"]) .StatusMuted,
+:global(.dark) .StatusMuted {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #a89f91;
+}
+
+.InstallBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 0.25rem;
+  background-color: #8c4a32;
+  color: #ffffff;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.InstallBtn:hover:not(:disabled) {
+  background-color: #763d28;
+}
+
+.InstallBtn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+:global([data-theme="dark"]) .InstallBtn,
+:global(.dark) .InstallBtn {
+  background-color: #d47a5b;
+}
+
+:global([data-theme="dark"]) .InstallBtn:hover:not(:disabled),
+:global(.dark) .InstallBtn:hover:not(:disabled) {
+  background-color: #b86043;
+}
+
+.SpinIcon {
+  animation: settingsSpin 1s linear infinite;
+}
+
+@keyframes settingsSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.PathList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.PathCard {
+  padding: 10px 12px;
+  border-radius: 0.375rem;
+  border: 1px solid rgba(217, 194, 186, 0.45);
+  background-color: #faf9f5;
+}
+
+:global([data-theme="dark"]) .PathCard,
+:global(.dark) .PathCard {
+  border-color: rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.03);
+}
+
+.PathLabel {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #53433e;
+  margin-bottom: 4px;
+}
+
+:global([data-theme="dark"]) .PathLabel,
+:global(.dark) .PathLabel {
+  color: #a89f91;
+}
+
+.PathValue {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  word-break: break-all;
+  user-select: text;
+}
+
+.Footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 20px;
+  border-top: 1px solid rgba(217, 194, 186, 0.45);
+  background-color: #f0ece1;
+  flex-shrink: 0;
+}
+
+:global([data-theme="dark"]) .Footer,
+:global(.dark) .Footer {
+  background-color: #141517;
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+.DoneBtn {
+  height: 32px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 0.25rem;
+  background-color: #8c4a32;
+  color: #ffffff;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.DoneBtn:hover {
+  background-color: #763d28;
+}
+
+:global([data-theme="dark"]) .DoneBtn,
+:global(.dark) .DoneBtn {
+  background-color: #d47a5b;
+}
+
+:global([data-theme="dark"]) .DoneBtn:hover,
+:global(.dark) .DoneBtn:hover {
+  background-color: #b86043;
+}

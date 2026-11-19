@@ -1,0 +1,189 @@
+/* ── Tab Bar Module Styles ─────────────────────────────────────────────
+   Follows DESIGN.md:
+   - Panel background (#F0ECE1 light, #141517 dark)
+   - Active tab with seamless connection and Terracotta (#8c4a32) top accent
+   - Pill/toolbar sidebar toggle button
+   - All class names in PascalCase
+   ──────────────────────────────────────────────────────────────────── */
+
+.TabBarRoot {
+  display: flex;
+  align-items: center;
+  height: 38px;
+  background-color: var(--color-panel, #f0ece1);
+  border-bottom: 1px solid var(--color-border, #e2ddd2);
+  user-select: none;
+  box-sizing: border-box;
+  padding: 0 6px 0 8px;
+  gap: 6px;
+  z-index: 10;
+  flex-shrink: 0;
+}
+
+:global([data-theme="dark"]) .TabBarRoot,
+:global(.dark) .TabBarRoot {
+  background-color: #141517;
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+/* ── Sidebar Toggle Button ───────────────────────────────────────────── */
+
+.SidebarToggleBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 0.25rem;
+  background: transparent;
+  border: none;
+  color: #53433e;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+  padding: 0;
+}
+
+:global([data-theme="dark"]) .SidebarToggleBtn,
+:global(.dark) .SidebarToggleBtn {
+  color: #a89f91;
+}
+
+.SidebarToggleBtn:hover {
+  background-color: #e7e8ec;
+  color: #8c4a32;
+}
+
+:global([data-theme="dark"]) .SidebarToggleBtn:hover,
+:global(.dark) .SidebarToggleBtn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #d47a5b;
+}
+
+/* ── Tabs Container ──────────────────────────────────────────────────── */
+
+.TabsContainer {
+  display: flex;
+  align-items: flex-end;
+  flex: 1;
+  height: 100%;
+  overflow-x: auto;
+  gap: 3px;
+  padding-top: 4px;
+  box-sizing: border-box;
+  scrollbar-width: none;
+}
+
+.TabsContainer::-webkit-scrollbar {
+  display: none;
+}
+
+/* ── Tab Item ────────────────────────────────────────────────────────── */
+
+.TabItem {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 33px;
+  padding: 0 8px 0 10px;
+  border-radius: 0.375rem 0.375rem 0 0;
+  border: 1px solid transparent;
+  border-bottom: none;
+  background-color: transparent;
+  color: #53433e;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  max-width: 220px;
+  min-width: 100px;
+  box-sizing: border-box;
+  transition: all 0.15s ease;
+  position: relative;
+  outline: none;
+}
+
+:global([data-theme="dark"]) .TabItem,
+:global(.dark) .TabItem {
+  color: #a89f91;
+}
+
+.TabItem:hover {
+  background-color: #e7e8ec;
+  color: #24272a;
+}
+
+:global([data-theme="dark"]) .TabItem:hover,
+:global(.dark) .TabItem:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #dcd7ce;
+}
+
+.TabItemActive {
+  background-color: #ffffff;
+  color: #24272a;
+  border-color: rgba(217, 194, 186, 0.6);
+  border-top: 2px solid #8c4a32;
+  font-weight: 600;
+  margin-bottom: -1px;
+  height: 34px;
+  box-shadow: 0 -1px 3px rgba(36, 39, 42, 0.04);
+}
+
+:global([data-theme="dark"]) .TabItemActive,
+:global(.dark) .TabItemActive {
+  background-color: #1a1c1e;
+  color: #dcd7ce;
+  border-color: rgba(255, 255, 255, 0.1);
+  border-top-color: #d47a5b;
+  box-shadow: 0 -2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.TabIconWrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  opacity: 0.8;
+  flex-shrink: 0;
+}
+
+.TabItemActive .TabIconWrapper {
+  color: #8c4a32;
+  opacity: 1;
+}
+
+:global([data-theme="dark"]) .TabItemActive .TabIconWrapper {
+  color: #d47a5b;
+}
+
+.TabTitle {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'Hanken Grotesk', sans-serif;
+}
+
+.TabCloseBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 0.25rem;
+  background: transparent;
+  border: none;
+  color: inherit;
+  opacity: 0.6;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.TabCloseBtn:hover {
+  opacity: 1;
+  background-color: rgba(186, 26, 26, 0.12);
+  color: #ba1a1a;
+}

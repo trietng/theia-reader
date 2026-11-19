@@ -1,0 +1,137 @@
+.Section {
+  margin-bottom: 0.9rem;
+}
+
+.Section:last-child {
+  margin-bottom: 0;
+}
+
+.SectionHeaderRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.35rem;
+}
+
+.SectionLabel {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: inherit;
+  opacity: 0.72;
+  margin-bottom: 0.4rem;
+  display: block;
+}
+
+.SectionHeaderRow .SectionLabel {
+  margin-bottom: 0;
+}
+
+.ValueBadge {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.ButtonGroup {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.35rem;
+}
+
+.ChoiceButton {
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--rac-border, rgba(217, 194, 186, 0.6));
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.15s ease;
+}
+
+.ChoiceButton:hover {
+  background-color: var(--rac-hover, rgba(134, 115, 109, 0.1));
+}
+
+.ChoiceButton[data-pressed] {
+  background-color: var(--rac-active-bg, rgba(140, 74, 50, 0.12));
+  border-color: var(--rac-primary, #8c4a32);
+  color: var(--rac-primary, #8c4a32);
+  font-weight: 600;
+}
+
+.ThemeGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.35rem;
+}
+
+.ThemeBtn {
+  padding: 0.45rem 0.25rem;
+  font-size: 0.75rem;
+  border-radius: 6px;
+  border: 1px solid var(--rac-border, rgba(217, 194, 186, 0.6));
+  cursor: pointer;
+  text-align: center;
+  font-weight: 500;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.ThemeBtn[data-pressed] {
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--rac-primary, #8c4a32);
+  border-color: transparent;
+}
+
+/* ── Base UI Slider ── */
+.SliderRoot {
+  width: 100%;
+}
+
+.SliderControl {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0.45rem 0;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.SliderTrack {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 9999px;
+  background-color: var(--rac-track-bg, rgba(134, 115, 109, 0.22));
+}
+
+.SliderIndicator {
+  position: absolute;
+  height: 100%;
+  border-radius: 9999px;
+  background-color: var(--rac-primary, #8c4a32);
+}
+
+.SliderThumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background-color: var(--rac-primary, #8c4a32);
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  outline: none;
+  transition: transform 0.12s ease;
+}
+
+.SliderThumb:hover,
+.SliderThumb[data-dragging] {
+  transform: scale(1.15);
+}
+
+.SliderThumb:focus-visible {
+  box-shadow: 0 0 0 3px rgba(140, 74, 50, 0.3);
+}

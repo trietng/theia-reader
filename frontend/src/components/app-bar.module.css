@@ -18,7 +18,8 @@
   margin-inline-start: 4px;
   margin-inline-end: 6px;
   pointer-events: none;
-  border: solid 1px #53433e;
+  border: solid 1px transparent;
+  border-radius: 19px;
 }
 
 :global(.dark) .AppIcon {
@@ -159,6 +160,12 @@
 }
 
 /* Menu popup (Level 2 — Floating HUD) */
+
+.MenuPositioner,
+.TooltipPositioner {
+  outline: 0;
+  z-index: 200;
+}
 
 .MenuPopup {
   background: #ffffff; /* surface-container-lowest */

@@ -1,0 +1,111 @@
+package service
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestConfigService_ReadingAppearancePersistence(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	cs, err := NewConfigServiceWithDir(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create ConfigService: %v", err)
+	}
+
+	// Verify config.json was created on disk with default readingAppearance
+	if _, err := os.Stat(filepath.Join(tmpDir, "config.json")); err != nil {
+		t.Fatalf("expected config.json to exist: %v", err)
+	}
+
+	initial := cs.GetConfigData()
+	def := DefaultReadingAppearance()
+	if initial.ReadingAppearance != def {
+		t.Fatalf("expected default readingAppearance %+v, got %+v", def, initial.ReadingAppearance)
+	}
+
+	// Update darkMode and readingAppearance independently
+	if err := cs.SetDarkMode(true); err != nil {
+		t.Fatalf("failed to set dark mode: %v", err)
+	}
+	custom := ReadingAppearance{
+		Theme:       "night",
+		FontFamily:  "Hanken Grotesk",
+		FontSize:    22,
+		LineHeight:  1.4,
+		IsJustified: false,
+		LayoutFlow:  "scrolled",
+	}
+	if err := cs.SetReadingAppearance(custom); err != nil {
+		t.Fatalf("failed to set reading appearance: %v", err)
+	}
+
+	// Reopen from disk and verify both persisted without clobbering each other
+	reopened, err := NewConfigServiceWithDir(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to reopen ConfigService: %v", err)
+	}
+	got := reopened.GetConfigData()
+	if !got.DarkMode {
+		t.Errorf("expected DarkMode true after reopen")
+	}
+	if got.ReadingAppearance != custom {
+		t.Errorf("expected readingAppearance %+v, got %+v", custom, got.ReadingAppearance)
+	}
+
+	// Verify normalization clamps out-of-range / invalid values
+	if err := reopened.SetReadingAppearance(ReadingAppearance{
+		Theme:       "invalid",
+		FontFamily:  "Comic Sans",
+		FontSize:    99,
+		LineHeight:  0,
+		IsJustified: true,
+		LayoutFlow:  "unknown",
+	}); err != nil {
+		t.Fatalf("failed to set invalid appearance: %v", err)
+	}
+	norm := reopened.GetConfigData().ReadingAppearance
+	if norm.Theme != "parchment" || norm.FontFamily != "Literata" || norm.FontSize != 28 || norm.LineHeight != 1.65 || norm.LayoutFlow != "paginated" {
+		t.Errorf("unexpected normalized appearance: %+v", norm)
+	}
+}
+
+func TestConfigService_BrowserExecutablePathPersistence(t *testing.T) {
+	tmpDir := t.TempDir()
+	cs, err := NewConfigServiceWithDir(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create ConfigService: %v", err)
+	}
+
+	if got := cs.GetConfigData().BrowserExecutablePath; got != "" {
+		t.Fatalf("expected empty default BrowserExecutablePath, got %q", got)
+	}
+
+	if err := cs.SetDarkMode(true); err != nil {
+		t.Fatalf("failed to set dark mode: %v", err)
+	}
+	if err := cs.SetBrowserExecutablePath("  C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe  "); err != nil {
+		t.Fatalf("failed to set browserExecutablePath: %v", err)
+	}
+
+	reopened, err := NewConfigServiceWithDir(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to reopen ConfigService: %v", err)
+	}
+	got := reopened.GetConfigData()
+	want := `C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe`
+	if got.BrowserExecutablePath != want {
+		t.Errorf("BrowserExecutablePath = %q, want %q", got.BrowserExecutablePath, want)
+	}
+	if !got.DarkMode {
+		t.Errorf("expected DarkMode to remain true")
+	}
+
+	if err := reopened.SetBrowserExecutablePath("   "); err != nil {
+		t.Fatalf("failed to clear browserExecutablePath: %v", err)
+	}
+	if cleared := reopened.GetConfigData().BrowserExecutablePath; cleared != "" {
+		t.Errorf("expected cleared BrowserExecutablePath, got %q", cleared)
+	}
+}

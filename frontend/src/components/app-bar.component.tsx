@@ -16,38 +16,45 @@ import styles from "./app-bar.module.css";
 import { ConfigService } from "../../bindings/theia/internal/service";
 import { Menubar } from "@base-ui/react";
 
-export function AppBar() {
+export interface AppBarProps {
+  isDarkMode?: boolean;
+  onDarkModeChange?: (dark: boolean) => void;
+  onOpenSettings?: () => void;
+}
+
+export function AppBar({
+  isDarkMode: controlledDarkMode,
+  onDarkModeChange,
+  onOpenSettings,
+}: AppBarProps = {}) {
   const [isMaximized, setMaximized] = useState(false);
   const [isFullscreen, setFullscreen] = useState(false);
-  const [isDarkMode, setDarkMode] = useState<boolean>();
+  const [internalDarkMode, setInternalDarkMode] = useState<boolean>();
+  const isDarkMode = controlledDarkMode !== undefined ? controlledDarkMode : internalDarkMode;
 
-  // Apply and persist dark mode
+  // Apply and persist dark mode when managed internally
   useEffect(() => {
+    if (controlledDarkMode !== undefined || internalDarkMode === undefined) return;
     const root = document.documentElement;
-    if (isDarkMode) {
+    if (internalDarkMode) {
       root.setAttribute("data-theme", "dark");
       root.classList.add("dark");
-      ConfigService.GetConfigData().then((configData) => {
-        ConfigService.SaveConfigData({
-          ...configData,
-          darkMode: true
-        })
-      });
     } else {
       root.setAttribute("data-theme", "light");
       root.classList.remove("dark");
-      ConfigService.GetConfigData().then((configData) => {
-        ConfigService.SaveConfigData({
-          ...configData,
-          darkMode: false
-        })
-      });
     }
-  }, [isDarkMode]);
+    ConfigService.SetDarkMode(internalDarkMode).catch((err) => {
+      console.warn("Failed to persist darkMode:", err);
+    });
+  }, [controlledDarkMode, internalDarkMode]);
 
   // Window state sync (Maximise, Fullscreen)
   useEffect(() => {
-    ConfigService.GetConfigData().then((configData) => setDarkMode(configData.darkMode));
+    if (controlledDarkMode === undefined) {
+      ConfigService.GetConfigData().then((configData) =>
+        setInternalDarkMode(configData.darkMode),
+      );
+    }
 
     const syncState = () => {
       Window.IsMaximised().then(setMaximized).catch(() => {});
@@ -83,6 +90,9 @@ export function AppBar() {
       if (e.key === "F11") {
         e.preventDefault();
         toggleFullscreen();
+      } else if ((e.ctrlKey || e.metaKey) && e.key === ",") {
+        e.preventDefault();
+        onOpenSettings?.();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -92,7 +102,7 @@ export function AppBar() {
       document.removeEventListener("fullscreenchange", onFullscreenChange);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, []);
+  }, [onOpenSettings]);
 
   const closeWindow = () => Window.Close();
   const minimiseWindow = () => Window.Minimise();
@@ -116,7 +126,12 @@ export function AppBar() {
   };
 
   const toggleTheme = () => {
-    setDarkMode((prev) => !prev);
+    const next = !isDarkMode;
+    if (onDarkModeChange) {
+      onDarkModeChange(next);
+    } else {
+      setInternalDarkMode(next);
+    }
   };
 
   return (
@@ -136,18 +151,14 @@ export function AppBar() {
           <Menu.Root>
             <Menu.Trigger className={styles.MenuTrigger}>File</Menu.Trigger>
             <Menu.Portal>
-              <Menu.Positioner sideOffset={4}>
+              <Menu.Positioner className={styles.MenuPositioner} sideOffset={4}>
                 <Menu.Popup className={styles.MenuPopup}>
-                  <Menu.Item className={styles.MenuItem} onClick={() => {}}>
-                    Open
+                  <Menu.Item className={styles.MenuItem} onClick={() => onOpenSettings?.()}>
+                    Settings
                   </Menu.Item>
-                  <Menu.Item className={styles.MenuItem} onClick={() => {}}>
-                    Save
-                  </Menu.Item>
-
-                  <Menu.SubmenuRoot>
+                  {/* <Menu.SubmenuRoot>
                     <Menu.SubmenuTrigger className={styles.MenuItem}>
-                      Export
+                      Settings
                     </Menu.SubmenuTrigger>
                     <Menu.Portal>
                       <Menu.Positioner
@@ -157,18 +168,15 @@ export function AppBar() {
                       >
                         <Menu.Popup className={styles.MenuPopup}>
                           <Menu.Item className={styles.MenuItem} onClick={() => {}}>
-                            PDF
+                            Online Sources
                           </Menu.Item>
                           <Menu.Item className={styles.MenuItem} onClick={() => {}}>
                             PNG
                           </Menu.Item>
-                          <Menu.Item className={styles.MenuItem} onClick={() => {}}>
-                            SVG
-                          </Menu.Item>
                         </Menu.Popup>
                       </Menu.Positioner>
                     </Menu.Portal>
-                  </Menu.SubmenuRoot>
+                  </Menu.SubmenuRoot> */}
 
                   <Menu.Separator className={styles.MenuSeparator} />
                   
@@ -205,7 +213,7 @@ export function AppBar() {
             {isDarkMode ? <SunIcon size={14} /> : <MoonIcon size={14} />}
           </Tooltip.Trigger>
           <Tooltip.Portal>
-            <Tooltip.Positioner sideOffset={4}>
+            <Tooltip.Positioner className={styles.TooltipPositioner} sideOffset={4}>
               <Tooltip.Popup className={styles.Tooltip}>
                 {isDarkMode ? "Light mode" : "Dark mode"}
               </Tooltip.Popup>
@@ -227,7 +235,7 @@ export function AppBar() {
             )}
           </Tooltip.Trigger>
           <Tooltip.Portal>
-            <Tooltip.Positioner sideOffset={4}>
+            <Tooltip.Positioner className={styles.TooltipPositioner} sideOffset={4}>
               <Tooltip.Popup className={styles.Tooltip}>
                 {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
               </Tooltip.Popup>
@@ -245,7 +253,7 @@ export function AppBar() {
             <MinusIcon size={14} />
           </Tooltip.Trigger>
           <Tooltip.Portal>
-            <Tooltip.Positioner sideOffset={4}>
+            <Tooltip.Positioner className={styles.TooltipPositioner} sideOffset={4}>
               <Tooltip.Popup className={styles.Tooltip}>Minimise</Tooltip.Popup>
             </Tooltip.Positioner>
           </Tooltip.Portal>
@@ -265,7 +273,7 @@ export function AppBar() {
             )}
           </Tooltip.Trigger>
           <Tooltip.Portal>
-            <Tooltip.Positioner sideOffset={4}>
+            <Tooltip.Positioner className={styles.TooltipPositioner} sideOffset={4}>
               <Tooltip.Popup className={styles.Tooltip}>
                 {isMaximized ? "Restore" : "Maximise"}
               </Tooltip.Popup>
@@ -283,7 +291,7 @@ export function AppBar() {
             <XIcon size={14} />
           </Tooltip.Trigger>
           <Tooltip.Portal>
-            <Tooltip.Positioner sideOffset={4}>
+            <Tooltip.Positioner className={styles.TooltipPositioner} sideOffset={4}>
               <Tooltip.Popup className={styles.Tooltip}>Close</Tooltip.Popup>
             </Tooltip.Positioner>
           </Tooltip.Portal>

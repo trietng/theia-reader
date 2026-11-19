@@ -25,12 +25,31 @@ func main() {
 	if (err != nil) {
 		log.Fatal(err)
 	}
+	bookshelfService, err := service.NewBookshelfServiceWithConfig(configService)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer bookshelfService.Close()
+
+	kvStore, err := service.NewDefaultKVStore()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer kvStore.Close()
+
+	onlineSourcesService, err := service.NewOnlineSourcesServiceWithDeps(bookshelfService, kvStore, configService)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	// application init
 	app := application.New(application.Options{
 		Name:        "Theia Reader",
 		Description: "EPUB and webnovel reader",
 		Services: []application.Service{
 			application.NewService(configService),
+			application.NewService(bookshelfService),
+			application.NewService(onlineSourcesService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
