@@ -2,6 +2,27 @@ import type { OnlineChapter } from "../../bindings/theia/internal/service";
 
 export const DEFAULT_COVER_BG = "#2b3a42";
 
+export const COVER_PALETTE = [
+  "#2b3a42",
+  "#72351f",
+  "#5a4000",
+  "#5e2235",
+  "#1c3b47",
+  "#6b2424",
+  "#374b41",
+  "#4a3832",
+  "#8c4a32",
+  "#36443c",
+] as const;
+
+export function coverBgFromKey(key: string): string {
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) | 0;
+  }
+  return COVER_PALETTE[Math.abs(hash) % COVER_PALETTE.length];
+}
+
 const HEX_COLOR_REGEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
 /**

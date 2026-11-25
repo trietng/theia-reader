@@ -11,6 +11,7 @@ export {
 };
 
 export type {
+    BatchCacheChaptersResult,
     Book,
     Bookmark,
     Bookshelf,
@@ -24,11 +25,14 @@ export type {
     OnlineBrowseResult,
     OnlineChapter,
     OnlineChapterContent,
+    OnlineFilterInput,
     OnlineNovelDetail,
     OnlineNovelPlaylist,
     OnlineNovelRef,
     OnlineNovelSummary,
     OnlinePlugin,
+    OnlinePluginFilter,
+    OnlinePluginFilterOption,
     OnlinePluginSearchResult,
     PlaylistChapter,
     ReadingAppearance,

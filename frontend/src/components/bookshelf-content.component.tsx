@@ -15,8 +15,11 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { getBookCoverUrl, subscribeBookCover } from "@/utils/book-file-store";
+import { BookCoverFrame } from "./book-cover-frame.component";
 import styles from "./bookshelf-content.module.css";
 import { type Book, type Bookshelf, formatRelativeTime } from "./bookshelf.types";
+import { Button } from "./button.component";
+import { EmptyState } from "./empty-state.component";
 
 function BookCoverArt({ book }: { book: Book }) {
   const [coverUrl, setCoverUrl] = useState<string | null | undefined>(
@@ -47,43 +50,18 @@ function BookCoverArt({ book }: { book: Book }) {
     };
   }, [book.id, book.coverLink]);
 
-  if (book.coverLink && coverUrl === undefined && !hasError) {
-    return <div className={styles.BookCoverImageFrame} />;
-  }
-
-  if (coverUrl && !hasError) {
-    return (
-      <div className={styles.BookCoverImageFrame}>
-        <img
-          src={coverUrl}
-          alt={book.title}
-          className={styles.BookCoverImage}
-          onError={() => setHasError(true)}
-        />
-      </div>
-    );
-  }
-
   return (
-    <div
-      className={styles.BookCover}
-      style={{ background: book.coverBg }}
-    >
-      <div className={styles.BookSpine} />
-      <div className={styles.BookCoverContent}>
-        {book.tags && book.tags.length > 0 && (
-          <div className={styles.BookCoverTagList}>
-            {book.tags.map((tag) => (
-              <span key={tag} className={styles.BookCoverTag}>
-                {tag}
-              </span>
-            ))}
-          </div>
-        )}
-        <h3 className={styles.BookCoverTitle}>{book.title}</h3>
-        <p className={styles.BookCoverAuthor}>{book.author}</p>
-      </div>
-    </div>
+    <BookCoverFrame
+      src={!hasError ? coverUrl : null}
+      alt={book.title}
+      title={book.title}
+      subtitle={book.author}
+      tags={book.tags}
+      fallbackBg={book.coverBg}
+      fit="contain"
+      loadingPlaceholder={Boolean(book.coverLink) && coverUrl === undefined && !hasError}
+      onImageError={() => setHasError(true)}
+    />
   );
 }
 
@@ -127,23 +105,17 @@ export function BookshelfContent({
   if (!shelf) {
     return (
       <main className={styles.ContentRoot}>
-        <div className={styles.EmptyContainer}>
-          <div className={styles.EmptyIconWrapper}>
-            <LibraryIcon size={32} />
-          </div>
-          <h3 className={styles.EmptyTitle}>No bookshelves found</h3>
-          <p className={styles.EmptyDescription}>
-            Create a custom bookshelf to organize and categorize your library.
-          </p>
-          <button
-            type="button"
-            className={styles.PrimaryBtn}
-            onClick={onCreateFirstShelf}
-          >
-            <FolderPlusIcon size={14} />
-            <span>Create Bookshelf</span>
-          </button>
-        </div>
+        <EmptyState
+          icon={<LibraryIcon size={32} />}
+          title="No bookshelves found"
+          description="Create a custom bookshelf to organize and categorize your library."
+          actions={
+            <Button variant="primary" onClick={onCreateFirstShelf}>
+              <FolderPlusIcon size={14} />
+              <span>Create Bookshelf</span>
+            </Button>
+          }
+        />
       </main>
     );
   }
@@ -193,46 +165,39 @@ export function BookshelfContent({
           </div>
 
           {/* Shelf Actions */}
-          <button
-            type="button"
-            className={styles.SecondaryBtn}
+          <Button
+            variant="secondary"
             onClick={() => onStartRename(shelf)}
             title="Rename this bookshelf"
           >
             <PencilIcon size={13} />
             <span>Rename</span>
-          </button>
+          </Button>
 
-          <button
-            type="button"
-            className={`${styles.SecondaryBtn} ${styles.DeleteBtn}`}
+          <Button
+            variant="danger-outline"
             onClick={() => onRequestDelete(shelf)}
             title="Remove this bookshelf"
           >
             <Trash2Icon size={13} />
             <span>Remove</span>
-          </button>
+          </Button>
 
           {onOpenReader && (
-            <button
-              type="button"
-              className={styles.SecondaryBtn}
+            <Button
+              variant="secondary"
               onClick={onOpenReader}
               title="Open EPUB in reader"
             >
               <BookMarkedIcon size={14} />
               <span>Open Reader</span>
-            </button>
+            </Button>
           )}
 
-          <button
-            type="button"
-            className={styles.PrimaryBtn}
-            onClick={handleImport}
-          >
+          <Button variant="primary" onClick={handleImport}>
             <PlusIcon size={14} />
             <span>Import Book</span>
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -381,39 +346,31 @@ export function BookshelfContent({
               <div className={styles.PlankLedge} />
             </div>
           ) : (
-            <div className={styles.EmptyContainer}>
-              <div className={styles.EmptyIconWrapper}>
-                <BookOpenIcon size={28} />
-              </div>
-              <h3 className={styles.EmptyTitle}>
-                {searchQuery
+            <EmptyState
+              icon={<BookOpenIcon size={28} />}
+              title={
+                searchQuery
                   ? "No books match your query"
-                  : "This bookshelf is empty"}
-              </h3>
-              <p className={styles.EmptyDescription}>
-                {searchQuery
+                  : "This bookshelf is empty"
+              }
+              description={
+                searchQuery
                   ? `No books found for "${searchQuery}". Try a different keyword.`
-                  : "Begin assembling your collection on this shelf by adding your first book."}
-              </p>
-              {searchQuery ? (
-                <button
-                  type="button"
-                  className={styles.SecondaryBtn}
-                  onClick={() => setSearchQuery("")}
-                >
-                  Clear Search
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className={styles.EmptyActionBtn}
-                  onClick={handleImport}
-                >
-                  <PlusIcon size={14} />
-                  <span>Import Book</span>
-                </button>
-              )}
-            </div>
+                  : "Begin assembling your collection on this shelf by adding your first book."
+              }
+              actions={
+                searchQuery ? (
+                  <Button variant="secondary" onClick={() => setSearchQuery("")}>
+                    Clear Search
+                  </Button>
+                ) : (
+                  <Button variant="primary" onClick={handleImport}>
+                    <PlusIcon size={14} />
+                    <span>Import Book</span>
+                  </Button>
+                )
+              }
+            />
           )}
         </div>
       </div>

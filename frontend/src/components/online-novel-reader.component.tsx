@@ -1,23 +1,14 @@
-import { AlertDialog } from "@base-ui/react/alert-dialog";
-import { Popover } from "@base-ui/react/popover";
-import { Slider } from "@base-ui/react/slider";
-import { Tabs } from "@base-ui/react/tabs";
 import {
   AlertCircleIcon,
-  ArrowLeftIcon,
-  BookMarkedIcon,
-  BookmarkIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  DownloadIcon,
   ImageIcon,
   LoaderCircleIcon,
-  Maximize2Icon,
-  MenuIcon,
-  Minimize2Icon,
   RefreshCwIcon,
   ShieldAlertIcon,
+  SquareIcon,
   Trash2Icon,
-  TypeIcon,
   XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -29,13 +20,15 @@ import {
   type OnlineNovelPlaylist,
   type PlaylistChapter,
 } from "../../bindings/theia/internal/service";
+import { getFontStack, useReadingAppearance } from "../hooks/use-reading-appearance";
 import type { Book } from "./bookshelf.types";
+import { Button } from "./button.component";
+import { Modal } from "./modal.component";
 import {
-  type FontFamily,
-  type LayoutFlow,
-  type ReaderTheme,
-  ReadingAppearanceControls,
-} from "./reading-appearance-controls.component";
+  getReaderThemeClass,
+  ReaderShell,
+  readerShellIconButtonClass,
+} from "./reader-shell.component";
 import styles from "./online-novel-reader.module.css";
 
 const CHAPTER_BOOKMARK_PREFIX = "chapter:";
@@ -85,22 +78,27 @@ export function OnlineNovelReader({
   const [isRefreshingCover, setIsRefreshingCover] = useState(false);
   const [coverStatusMsg, setCoverStatusMsg] = useState<string | null>(null);
 
-  // Sidebar & UI
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [sidebarTab, setSidebarTab] = useState<"contents" | "bookmarks" | "details">("contents");
-  const [tocFilter, setTocFilter] = useState("");
-  const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
-  const [isZenMode, setIsZenMode] = useState(false);
+  // Batch chapter caching state
+  const [isBatchDialogOpen, setIsBatchDialogOpen] = useState(false);
+  const [batchPreset, setBatchPreset] = useState<"next20" | "next50" | "all" | "custom">("next20");
+  const [batchFromInput, setBatchFromInput] = useState("1");
+  const [batchToInput, setBatchToInput] = useState("20");
+  const [batchProgress, setBatchProgress] = useState<{
+    active: boolean;
+    done: number;
+    total: number;
+    cached: number;
+    failed: number;
+    error: string;
+    needsAuth: boolean;
+    cancelled: boolean;
+  } | null>(null);
+  const batchCancelRef = useRef(false);
+  const lastBatchPathsRef = useRef<string[]>([]);
 
-  // Reading appearance
-  const [theme, setTheme] = useState<ReaderTheme>("parchment");
-  const [fontFamily, setFontFamily] = useState<FontFamily>("Literata");
-  const [fontSize, setFontSize] = useState<number>(18);
-  const [lineHeight, setLineHeight] = useState<number>(1.65);
-  const [isJustified, setIsJustified] = useState(true);
-  const [layoutFlow, setLayoutFlow] = useState<LayoutFlow>("scrolled");
-  const [isAppearanceReady, setIsAppearanceReady] = useState(false);
-  const lastSavedAppearanceRef = useRef<string>("");
+  // TOC filter & reading appearance
+  const [tocFilter, setTocFilter] = useState("");
+  const { appearance, setAppearance } = useReadingAppearance(book.id, "scrolled");
 
   // Bookmarks
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
@@ -116,89 +114,6 @@ export function OnlineNovelReader({
       cancelled = true;
     };
   }, [book.id]);
-
-  // Load per-book reading appearance
-  useEffect(() => {
-    let cancelled = false;
-    setIsAppearanceReady(false);
-    BookshelfService.GetBookReadingAppearance(book.id)
-      .then((loaded) => {
-        if (cancelled || !loaded) return;
-        const nextTheme: ReaderTheme =
-          loaded.theme === "parchment" ||
-          loaded.theme === "crisp" ||
-          loaded.theme === "sepia" ||
-          loaded.theme === "night"
-            ? loaded.theme
-            : "parchment";
-        const nextFont: FontFamily =
-          loaded.fontFamily === "Literata" ||
-          loaded.fontFamily === "Hanken Grotesk" ||
-          loaded.fontFamily === "Georgia" ||
-          loaded.fontFamily === "serif"
-            ? loaded.fontFamily
-            : "Literata";
-        const nextSize =
-          typeof loaded.fontSize === "number" && loaded.fontSize >= 13 && loaded.fontSize <= 28
-            ? loaded.fontSize
-            : 18;
-        const nextLineHeight =
-          typeof loaded.lineHeight === "number" && loaded.lineHeight > 0
-            ? loaded.lineHeight
-            : 1.65;
-        const nextJustified = typeof loaded.isJustified === "boolean" ? loaded.isJustified : true;
-        const nextFlow: LayoutFlow =
-          loaded.layoutFlow === "paginated" || loaded.layoutFlow === "scrolled"
-            ? loaded.layoutFlow
-            : "scrolled";
-
-        lastSavedAppearanceRef.current = JSON.stringify({
-          theme: nextTheme,
-          fontFamily: nextFont,
-          fontSize: nextSize,
-          lineHeight: nextLineHeight,
-          isJustified: nextJustified,
-          layoutFlow: nextFlow,
-        });
-
-        setTheme(nextTheme);
-        setFontFamily(nextFont);
-        setFontSize(nextSize);
-        setLineHeight(nextLineHeight);
-        setIsJustified(nextJustified);
-        setLayoutFlow(nextFlow);
-      })
-      .catch((err) => console.warn("Could not load reading appearance:", err))
-      .finally(() => {
-        if (!cancelled) setIsAppearanceReady(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [book.id]);
-
-  // Persist reading appearance changes
-  useEffect(() => {
-    if (!isAppearanceReady) return;
-    const payload = {
-      theme,
-      fontFamily,
-      fontSize,
-      lineHeight,
-      isJustified,
-      layoutFlow,
-    };
-    const serialized = JSON.stringify(payload);
-    if (serialized === lastSavedAppearanceRef.current) return;
-
-    const timer = window.setTimeout(() => {
-      lastSavedAppearanceRef.current = serialized;
-      BookshelfService.UpdateBookReadingAppearance(book.id, payload).catch((err) => {
-        console.warn("Could not save book reading appearance:", err);
-      });
-    }, 200);
-    return () => window.clearTimeout(timer);
-  }, [isAppearanceReady, book.id, theme, fontFamily, fontSize, lineHeight, isJustified, layoutFlow]);
 
   const chapters = playlist?.chapters ?? [];
 
@@ -323,9 +238,142 @@ export function OnlineNovelReader({
     return () => {
       cancelled = true;
       chapterSeqRef.current += 1;
+      batchCancelRef.current = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book.id, initialChapterPath]);
+
+  const computeBatchTargetPaths = useCallback(
+    (preset: "next20" | "next50" | "all" | "custom", fromRaw: string, toRaw: string): string[] => {
+      if (chapters.length === 0) return [];
+      const startFromActive = activeChapterIndex >= 0 ? activeChapterIndex : 0;
+      if (preset === "next20" || preset === "next50") {
+        const limit = preset === "next20" ? 20 : 50;
+        const picked: string[] = [];
+        for (let i = startFromActive; i < chapters.length && picked.length < limit; i++) {
+          const ch = chapters[i];
+          if (!ch.cached && !ch.stubbed) {
+            picked.push(ch.path);
+          }
+        }
+        return picked;
+      }
+      if (preset === "all") {
+        return chapters.filter((ch) => !ch.cached && !ch.stubbed).map((ch) => ch.path);
+      }
+      const parsedFrom = Math.max(1, Math.min(chapters.length, Number.parseInt(fromRaw, 10) || 1));
+      const parsedTo = Math.max(
+        parsedFrom,
+        Math.min(chapters.length, Number.parseInt(toRaw, 10) || chapters.length),
+      );
+      return chapters
+        .slice(parsedFrom - 1, parsedTo)
+        .filter((ch) => !ch.cached && !ch.stubbed)
+        .map((ch) => ch.path);
+    },
+    [chapters, activeChapterIndex],
+  );
+
+  const previewBatchPaths = useMemo(
+    () => computeBatchTargetPaths(batchPreset, batchFromInput, batchToInput),
+    [computeBatchTargetPaths, batchPreset, batchFromInput, batchToInput],
+  );
+
+  const openBatchDialog = () => {
+    const start1 = activeChapterIndex >= 0 ? activeChapterIndex + 1 : 1;
+    const end1 = Math.min(chapters.length, start1 + 19);
+    setBatchFromInput(String(start1));
+    setBatchToInput(String(Math.max(start1, end1)));
+    setIsBatchDialogOpen(true);
+  };
+
+  const runBatchCache = async (targetPaths: string[]) => {
+    if (targetPaths.length === 0) return;
+    setIsBatchDialogOpen(false);
+    lastBatchPathsRef.current = targetPaths;
+    batchCancelRef.current = false;
+
+    const total = targetPaths.length;
+    let done = 0;
+    let cached = 0;
+    let failed = 0;
+    const chunkSize = 15;
+
+    setBatchProgress({
+      active: true,
+      done: 0,
+      total,
+      cached: 0,
+      failed: 0,
+      error: "",
+      needsAuth: false,
+      cancelled: false,
+    });
+
+    for (let offset = 0; offset < targetPaths.length; offset += chunkSize) {
+      if (batchCancelRef.current) {
+        setBatchProgress({
+          active: false,
+          done,
+          total,
+          cached,
+          failed,
+          error: "",
+          needsAuth: false,
+          cancelled: true,
+        });
+        return;
+      }
+
+      const chunk = targetPaths.slice(offset, offset + chunkSize);
+      try {
+        const res = await OnlineSourcesService.CacheOnlineChaptersBatch(book.id, chunk);
+        if (res.playlist) {
+          setPlaylist(res.playlist);
+        }
+        cached += res.cachedCount;
+        failed += res.failedCount;
+        done = Math.min(total, offset + chunk.length);
+
+        if (res.errorCode || res.error) {
+          setBatchProgress({
+            active: false,
+            done,
+            total,
+            cached,
+            failed,
+            error: res.error || res.errorCode,
+            needsAuth: res.errorCode === "NEEDS_AUTH",
+            cancelled: false,
+          });
+          return;
+        }
+
+        setBatchProgress({
+          active: done < total,
+          done,
+          total,
+          cached,
+          failed,
+          error: "",
+          needsAuth: false,
+          cancelled: false,
+        });
+      } catch (err) {
+        setBatchProgress({
+          active: false,
+          done,
+          total,
+          cached,
+          failed,
+          error: err instanceof Error ? err.message : String(err),
+          needsAuth: false,
+          cancelled: false,
+        });
+        return;
+      }
+    }
+  };
 
   const handleRefreshPlaylist = async () => {
     if (isRefreshingPlaylist) return;
@@ -476,90 +524,284 @@ export function OnlineNovelReader({
     return chapters.filter((ch) => ch.name.toLowerCase().includes(q));
   }, [chapters, tocFilter]);
 
-  const resolvedFontStack = useMemo(() => {
-    switch (fontFamily) {
-      case "Hanken Grotesk":
-        return `'Hanken Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
-      case "Georgia":
-        return `Georgia, 'Times New Roman', serif`;
-      case "serif":
-        return `serif`;
-      default:
-        return `'Literata', Georgia, serif`;
-    }
-  }, [fontFamily]);
-
-  const themeClass =
-    theme === "crisp"
-      ? styles.ThemeCrisp
-      : theme === "sepia"
-        ? styles.ThemeSepia
-        : theme === "night"
-          ? styles.ThemeNight
-          : styles.ThemeParchment;
+  const resolvedFontStack = getFontStack(appearance.fontFamily);
+  const themeClass = getReaderThemeClass(appearance.theme);
 
   const progressPct =
     chapters.length > 0 && activeChapterIndex >= 0
       ? Math.round(((activeChapterIndex + 1) / chapters.length) * 100)
       : book.progress ?? 0;
 
-  return (
-    <div className={`${styles.ReaderRoot} ${themeClass}`}>
-      {/* ── Top Header Bar ── */}
-      <header className={`${styles.Header} ${isZenMode ? styles.HeaderHidden : ""}`}>
-        <div className={styles.HeaderLeft}>
-          {onBack && (
-            <button
-              type="button"
-              className={styles.IconButton}
-              onClick={onBack}
-              title="Return to Bookshelf"
-              aria-label="Return to Bookshelf"
-            >
-              <ArrowLeftIcon size={18} />
-            </button>
-          )}
+  const contentsPanel = (
+    <>
+      <div className={styles.SidebarToolbar}>
+        <button
+          type="button"
+          className={styles.ToolbarBtn}
+          onClick={() => void handleRefreshPlaylist()}
+          disabled={isRefreshingPlaylist || isLoadingPlaylist}
+          title="Refetch entire chapter list from source"
+        >
+          <RefreshCwIcon size={12} className={isRefreshingPlaylist ? "theia-spin" : undefined} />
+          <span>{isRefreshingPlaylist ? "Refreshing…" : "Refresh List"}</span>
+        </button>
 
+        <button
+          type="button"
+          className={styles.ToolbarBtn}
+          onClick={openBatchDialog}
+          disabled={
+            isLoadingPlaylist || chapters.length === 0 || Boolean(batchProgress?.active)
+          }
+          title="Pre-cache chapters for offline reading"
+        >
+          <DownloadIcon size={12} />
+          <span>Download</span>
+        </button>
+
+        {(playlist?.cachedStubbedCount ?? 0) > 0 && (
           <button
             type="button"
-            className={`${styles.IconButton} ${isSidebarOpen ? styles.IconButtonActive : ""}`}
-            onClick={() => setIsSidebarOpen((v) => !v)}
-            title={isSidebarOpen ? "Hide Contents" : "Show Contents"}
-            aria-label="Toggle contents panel"
+            className={`${styles.ToolbarBtn} ${styles.ToolbarBtnDanger}`}
+            onClick={() => setIsConfirmClearStubbedOpen(true)}
+            disabled={isClearingStubbed}
+            title="Delete locally cached JSON files for stubbed chapters"
           >
-            <MenuIcon size={18} />
+            <Trash2Icon size={12} />
+            <span>Clear Stubbed ({playlist?.cachedStubbedCount})</span>
           </button>
+        )}
+      </div>
 
-          <div className={styles.Divider} />
-
-          <div className={styles.BookTitleGroup}>
-            <span className={styles.BrandLabel} title={book.title}>
-              {playlist?.title || book.title}
+      {batchProgress && (
+        <div className={styles.BatchProgressBanner}>
+          <div className={styles.BatchProgressHeader}>
+            <span className={styles.BatchProgressText}>
+              {batchProgress.active
+                ? `Caching ${batchProgress.done} / ${batchProgress.total}…`
+                : batchProgress.error
+                  ? batchProgress.error
+                  : batchProgress.cancelled
+                    ? `Stopped (${batchProgress.cached} cached)`
+                    : `Cached ${batchProgress.cached} chapter${batchProgress.cached === 1 ? "" : "s"}${batchProgress.failed > 0 ? ` (${batchProgress.failed} failed)` : ""}`}
             </span>
-            {book.author && (
-              <>
-                <span style={{ opacity: 0.4, flexShrink: 0 }}>/</span>
-                <span className={styles.BookTitleText} title={book.author}>
-                  {playlist?.author || book.author}
-                </span>
-              </>
-            )}
-            {(activePlaylistEntry?.name || chapterData?.name) && (
-              <>
-                <span style={{ opacity: 0.4, flexShrink: 0 }}>•</span>
-                <span className={styles.ChapterText} title={activePlaylistEntry?.name || chapterData?.name}>
-                  {activePlaylistEntry?.name || chapterData?.name}
-                </span>
-              </>
-            )}
+            <div className={styles.BatchProgressActions}>
+              {batchProgress.active ? (
+                <button
+                  type="button"
+                  className={styles.BatchTinyBtn}
+                  onClick={() => {
+                    batchCancelRef.current = true;
+                  }}
+                  title="Stop downloading"
+                >
+                  <SquareIcon size={10} />
+                  <span>Stop</span>
+                </button>
+              ) : (
+                <>
+                  {batchProgress.needsAuth && playlist?.pluginId && (
+                    <button
+                      type="button"
+                      className={styles.BatchTinyBtn}
+                      disabled={isAuthenticating}
+                      onClick={() =>
+                        void handleAuthenticateAndRetry(() => {
+                          const remaining = lastBatchPathsRef.current;
+                          if (remaining.length > 0) void runBatchCache(remaining);
+                        })
+                      }
+                    >
+                      Verify
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={styles.BatchDismissBtn}
+                    onClick={() => setBatchProgress(null)}
+                    aria-label="Dismiss download status"
+                  >
+                    <XIcon size={12} />
+                  </button>
+                </>
+              )}
+            </div>
           </div>
+          {batchProgress.active && batchProgress.total > 0 && (
+            <div className={styles.BatchProgressTrack}>
+              <div
+                className={styles.BatchProgressFill}
+                style={{
+                  width: `${Math.round((batchProgress.done / batchProgress.total) * 100)}%`,
+                }}
+              />
+            </div>
+          )}
         </div>
+      )}
 
-        <div className={styles.HeaderRight}>
+      {playlistActionError && (
+        <div className={styles.PlaylistErrorBar}>
+          <span className={styles.PlaylistErrorText}>{playlistActionError}</span>
+          {playlistNeedsAuth && (
+            <button
+              type="button"
+              className={styles.ToolbarBtn}
+              disabled={isAuthenticating}
+              onClick={() => void handleAuthenticateAndRetry(() => void handleRefreshPlaylist())}
+            >
+              Verify
+            </button>
+          )}
+        </div>
+      )}
+
+      {playlist && (
+        <div className={styles.SidebarStats}>
+          <span>{playlist.cachedCount} cached</span>
+          <span>{playlist.stubbedCount} stubbed</span>
+        </div>
+      )}
+
+      <div className={styles.SidebarFilter}>
+        <input
+          type="search"
+          className={styles.SidebarFilterInput}
+          placeholder="Filter chapters…"
+          value={tocFilter}
+          onChange={(e) => setTocFilter(e.target.value)}
+        />
+      </div>
+
+      <div className={styles.SidebarContent}>
+        {filteredChapters.length > 0 ? (
+          filteredChapters.map((ch, idx) => {
+            const isActive = ch.path === activeChapterPath;
+            const isRefetchingThis = refetchingChapterPath === ch.path;
+            return (
+              <div
+                key={`${ch.path}-${idx}`}
+                className={`${styles.TocItemRow} ${isActive ? styles.TocItemActive : ""}`}
+              >
+                <button
+                  type="button"
+                  className={styles.TocSelectBtn}
+                  onClick={() => void openChapter(ch.path)}
+                  title={ch.name}
+                >
+                  <span className={styles.TocChapterTitle}>{ch.name}</span>
+                  <span className={styles.TocBadges}>
+                    {ch.cached ? (
+                      <>
+                        <span
+                          className={styles.BadgeCached}
+                          title={
+                            ch.stubbed ? "Cached locally (stubbed on source)" : "Cached locally"
+                          }
+                        >
+                          CACHED
+                        </span>
+                        {ch.stubbed && (
+                          <span
+                            className={styles.BadgeStubNote}
+                            title="Removed from source; reading from local cache"
+                          >
+                            STUB
+                          </span>
+                        )}
+                      </>
+                    ) : ch.stubbed ? (
+                      <span
+                        className={styles.BadgeStubbed}
+                        title="Removed from source and not cached locally"
+                      >
+                        STUBBED
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className={styles.ChapterRefetchBtn}
+                  disabled={isRefetchingThis || isLoadingChapter}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void openChapter(ch.path, true);
+                  }}
+                  title={`Refetch "${ch.name}"`}
+                  aria-label={`Refetch ${ch.name}`}
+                >
+                  <RefreshCwIcon size={12} className={isRefetchingThis ? "theia-spin" : undefined} />
+                </button>
+              </div>
+            );
+          })
+        ) : (
+          <p className={styles.EmptyTocText}>
+            {tocFilter ? "No chapters match your filter." : "No chapters in playlist."}
+          </p>
+        )}
+      </div>
+    </>
+  );
+
+  const detailsPanel = (
+    <>
+      <p>
+        <strong>Title:</strong> {playlist?.title || book.title}
+      </p>
+      <p>
+        <strong>Author:</strong> {playlist?.author || book.author || "Unknown"}
+      </p>
+      {playlist?.pluginId && (
+        <p>
+          <strong>Source Plugin:</strong> {playlist.pluginId}
+        </p>
+      )}
+      <p>
+        <strong>Chapters:</strong> {chapters.length} ({playlist?.cachedCount ?? 0} cached,{" "}
+        {playlist?.stubbedCount ?? 0} stubbed)
+      </p>
+      {playlist?.lastSyncedAt ? (
+        <p>
+          <strong>Last Synced:</strong> {new Date(playlist.lastSyncedAt).toLocaleString()}
+        </p>
+      ) : null}
+      {onRefreshCover && (
+        <div className={styles.DetailsActionGroup}>
+          <Button
+            variant="secondary"
+            disabled={isRefreshingCover}
+            onClick={() => void handleRefreshCoverClick()}
+          >
+            <ImageIcon size={14} className={isRefreshingCover ? "theia-spin" : undefined} />
+            <span>{isRefreshingCover ? "Refreshing Cover…" : "Refresh Cover from Source"}</span>
+          </Button>
+          {coverStatusMsg && (
+            <span className={styles.CoverStatusMsg}>{coverStatusMsg}</span>
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  return (
+    <ReaderShell
+      title={playlist?.title || book.title}
+      author={playlist?.author || book.author}
+      chapterLabel={activePlaylistEntry?.name || chapterData?.name}
+      onBack={onBack}
+      appearance={appearance}
+      onAppearanceChange={setAppearance}
+      sidebarWidth={320}
+      selectableStage
+      headerExtraActions={
+        <>
           {activeChapterPath && (
             <button
               type="button"
-              className={styles.IconButton}
+              className={readerShellIconButtonClass}
               disabled={isLoadingChapter || refetchingChapterPath === activeChapterPath}
               onClick={() => void openChapter(activeChapterPath, true)}
               title="Refetch current chapter from source"
@@ -567,610 +809,329 @@ export function OnlineNovelReader({
             >
               <RefreshCwIcon
                 size={17}
-                className={refetchingChapterPath === activeChapterPath ? styles.SpinIcon : undefined}
+                className={refetchingChapterPath === activeChapterPath ? "theia-spin" : undefined}
               />
             </button>
           )}
-
           {onRefreshCover && (
             <button
               type="button"
-              className={styles.IconButton}
+              className={readerShellIconButtonClass}
               disabled={isRefreshingCover}
               onClick={() => void handleRefreshCoverClick()}
               title={coverStatusMsg || "Refresh cover from source"}
               aria-label="Refresh cover from source"
             >
-              <ImageIcon size={17} className={isRefreshingCover ? styles.SpinIcon : undefined} />
+              <ImageIcon size={17} className={isRefreshingCover ? "theia-spin" : undefined} />
             </button>
           )}
+        </>
+      }
+      isBookmarked={Boolean(activeBookmark)}
+      bookmarkDisabled={!activeChapterPath}
+      bookmarkTitle={activeBookmark ? "Remove Chapter Bookmark" : "Bookmark Current Chapter"}
+      onToggleBookmark={() => void handleToggleBookmark()}
+      contentsTabLabel={`Contents (${chapters.length})`}
+      contentsPanel={contentsPanel}
+      bookmarks={bookmarks}
+      bookmarksEmptyText="No bookmarks yet. Click the bookmark icon in the top bar to save your current chapter."
+      onSelectBookmark={(bm) => {
+        const full = bookmarks.find((b) => b.id === bm.id);
+        if (full && full.cfi.startsWith(CHAPTER_BOOKMARK_PREFIX)) {
+          const targetPath = full.cfi.slice(CHAPTER_BOOKMARK_PREFIX.length);
+          void openChapter(targetPath);
+        }
+      }}
+      detailsPanel={detailsPanel}
+      onPrev={handlePrevChapter}
+      onNext={handleNextChapter}
+      prevDisabled={activeChapterIndex <= 0}
+      nextDisabled={activeChapterIndex < 0 || activeChapterIndex >= chapters.length - 1}
+      prevTitle="Previous Chapter (Left Arrow)"
+      nextTitle="Next Chapter (Right Arrow)"
+      scrubberMin={0}
+      scrubberMax={Math.max(0, chapters.length - 1)}
+      scrubberStep={1}
+      scrubberValue={Math.max(0, activeChapterIndex)}
+      scrubberDisabled={chapters.length <= 1}
+      onScrubberChange={(val) => {
+        if (chapters[val]) {
+          void openChapter(chapters[val].path);
+        }
+      }}
+      progressPercent={progressPct}
+      locationLabel={
+        chapters.length > 0 && activeChapterIndex >= 0
+          ? `Ch ${activeChapterIndex + 1} / ${chapters.length}`
+          : undefined
+      }
+      afterShell={
+        <>
+          {/* ── Batch Chapter Pre-Caching Dialog ── */}
+          <Modal
+            size="sm"
+            open={isBatchDialogOpen}
+            onOpenChange={setIsBatchDialogOpen}
+            title="Download Chapters for Offline Reading"
+            closeLabel="Close download dialog"
+            popupClassName={`${styles.ReaderModalPopup} ${themeClass}`}
+            footer={
+              <>
+                <Button variant="secondary" onClick={() => setIsBatchDialogOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={previewBatchPaths.length === 0}
+                  onClick={() => void runBatchCache(previewBatchPaths)}
+                >
+                  <DownloadIcon size={14} />
+                  <span>Download ({previewBatchPaths.length})</span>
+                </Button>
+              </>
+            }
+          >
+            <div className={styles.BatchPresetGrid}>
+              {(
+                [
+                  { id: "next20", label: "Next 20 uncached" },
+                  { id: "next50", label: "Next 50 uncached" },
+                  { id: "all", label: "All uncached" },
+                  { id: "custom", label: "Custom range" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`${styles.BatchPresetBtn} ${
+                    batchPreset === opt.id ? styles.BatchPresetBtnActive : ""
+                  }`}
+                  onClick={() => setBatchPreset(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
 
-          <Popover.Root open={isAppearanceOpen} onOpenChange={setIsAppearanceOpen}>
-            <Popover.Trigger
-              className={`${styles.IconButton} ${isAppearanceOpen ? styles.IconButtonActive : ""}`}
-              title="Appearance & Typography"
-              aria-label="Appearance & Typography"
-            >
-              <TypeIcon size={18} />
-            </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Positioner className={styles.PopoverPositioner} sideOffset={8} align="end">
-                <Popover.Popup className={`${styles.Popover} ${themeClass}`}>
-                  <div className={styles.PopoverTitle}>
-                    <Popover.Title render={<span />}>Reading Appearance</Popover.Title>
-                    <Popover.Close className={styles.IconButton} aria-label="Close settings">
-                      <XIcon size={14} />
-                    </Popover.Close>
-                  </div>
-
-                  <ReadingAppearanceControls
-                    value={{
-                      theme,
-                      fontFamily,
-                      fontSize,
-                      lineHeight,
-                      isJustified,
-                      layoutFlow,
-                    }}
-                    onChange={(next) => {
-                      setTheme(next.theme);
-                      setFontFamily(next.fontFamily);
-                      setFontSize(next.fontSize);
-                      setLineHeight(next.lineHeight);
-                      setIsJustified(next.isJustified);
-                      setLayoutFlow(next.layoutFlow);
-                    }}
+            {batchPreset === "custom" && (
+              <div className={styles.BatchRangeRow}>
+                <label className={styles.BatchRangeField}>
+                  <span>From chapter</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, chapters.length)}
+                    className={styles.BatchRangeInput}
+                    value={batchFromInput}
+                    onChange={(e) => setBatchFromInput(e.target.value)}
                   />
-                </Popover.Popup>
-              </Popover.Positioner>
-            </Popover.Portal>
-          </Popover.Root>
+                </label>
+                <label className={styles.BatchRangeField}>
+                  <span>To chapter</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, chapters.length)}
+                    className={styles.BatchRangeInput}
+                    value={batchToInput}
+                    onChange={(e) => setBatchToInput(e.target.value)}
+                  />
+                </label>
+              </div>
+            )}
 
-          <button
-            type="button"
-            className={`${styles.IconButton} ${activeBookmark ? styles.IconButtonActive : ""}`}
-            onClick={() => void handleToggleBookmark()}
-            disabled={!activeChapterPath}
-            title={activeBookmark ? "Remove Chapter Bookmark" : "Bookmark Current Chapter"}
-            aria-label="Bookmark Current Chapter"
-          >
-            <BookmarkIcon size={18} />
-          </button>
+            <p className={styles.BatchSummaryText}>
+              {previewBatchPaths.length > 0
+                ? `${previewBatchPaths.length} uncached chapter${previewBatchPaths.length === 1 ? "" : "s"} will be saved locally.`
+                : "All chapters in this selection are already cached or stubbed."}
+            </p>
+          </Modal>
 
-          <button
-            type="button"
-            className={styles.IconButton}
-            onClick={() => setIsZenMode((v) => !v)}
-            title={isZenMode ? "Exit Zen Mode" : "Zen Fullscreen"}
-            aria-label="Toggle zen mode"
-          >
-            {isZenMode ? <Minimize2Icon size={18} /> : <Maximize2Icon size={18} />}
-          </button>
-        </div>
-      </header>
-
-      {/* ── Main Body ── */}
-      <div className={styles.ReaderBody}>
-        <aside
-          className={`${styles.Sidebar} ${
-            !isSidebarOpen || isZenMode ? styles.SidebarClosed : ""
-          }`}
-        >
-          <div className={styles.SidebarHeader}>
-            <h3 className={styles.SidebarBookTitle}>{playlist?.title || book.title}</h3>
-            <p className={styles.SidebarBookAuthor}>{playlist?.author || book.author}</p>
-          </div>
-
-          <Tabs.Root
-            value={sidebarTab}
-            onValueChange={(val) => {
-              if (val === "contents" || val === "bookmarks" || val === "details") {
-                setSidebarTab(val);
-              }
+          {/* ── Clear Locally Cached Stubbed Chapters Confirmation Dialog ── */}
+          <Modal
+            variant="alert"
+            size="sm"
+            open={isConfirmClearStubbedOpen}
+            onOpenChange={(open) => {
+              if (!open) setIsConfirmClearStubbedOpen(false);
             }}
-            className={styles.SidebarTabsRoot}
-          >
-            <Tabs.List className={styles.SidebarTabs} aria-label="Reader panels">
-              <Tabs.Tab value="contents" className={styles.SidebarTabBtn}>
-                Contents ({chapters.length})
-              </Tabs.Tab>
-              <Tabs.Tab value="bookmarks" className={styles.SidebarTabBtn}>
-                Marks ({bookmarks.length})
-              </Tabs.Tab>
-              <Tabs.Tab value="details" className={styles.SidebarTabBtn}>
-                Details
-              </Tabs.Tab>
-            </Tabs.List>
-
-            <Tabs.Panel value="contents" className={styles.SidebarTabPanel}>
-              <div className={styles.SidebarToolbar}>
-                <button
-                  type="button"
-                  className={styles.ToolbarBtn}
-                  onClick={() => void handleRefreshPlaylist()}
-                  disabled={isRefreshingPlaylist || isLoadingPlaylist}
-                  title="Refetch entire chapter list from source"
-                >
-                  <RefreshCwIcon size={12} className={isRefreshingPlaylist ? styles.SpinIcon : undefined} />
-                  <span>{isRefreshingPlaylist ? "Refreshing…" : "Refresh List"}</span>
-                </button>
-
-                {(playlist?.cachedStubbedCount ?? 0) > 0 && (
-                  <button
-                    type="button"
-                    className={`${styles.ToolbarBtn} ${styles.ToolbarBtnDanger}`}
-                    onClick={() => setIsConfirmClearStubbedOpen(true)}
-                    disabled={isClearingStubbed}
-                    title="Delete locally cached JSON files for stubbed chapters"
-                  >
-                    <Trash2Icon size={12} />
-                    <span>Clear Stubbed ({playlist?.cachedStubbedCount})</span>
-                  </button>
-                )}
-              </div>
-
-              {playlistActionError && (
-                <div
-                  style={{
-                    padding: "0.45rem 0.65rem",
-                    fontSize: "0.75rem",
-                    color: "#b42318",
-                    borderBottom: "1px solid var(--reader-chrome-border)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "0.4rem",
-                  }}
-                >
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {playlistActionError}
-                  </span>
-                  {playlistNeedsAuth && (
-                    <button
-                      type="button"
-                      className={styles.ToolbarBtn}
-                      disabled={isAuthenticating}
-                      onClick={() => void handleAuthenticateAndRetry(() => void handleRefreshPlaylist())}
-                    >
-                      Verify
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {playlist && (
-                <div className={styles.SidebarStats}>
-                  <span>{playlist.cachedCount} cached</span>
-                  <span>{playlist.stubbedCount} stubbed</span>
-                </div>
-              )}
-
-              <div className={styles.SidebarFilter}>
-                <input
-                  type="search"
-                  className={styles.SidebarFilterInput}
-                  placeholder="Filter chapters…"
-                  value={tocFilter}
-                  onChange={(e) => setTocFilter(e.target.value)}
-                />
-              </div>
-
-              <div className={styles.SidebarContent}>
-                {filteredChapters.length > 0 ? (
-                  filteredChapters.map((ch, idx) => {
-                    const isActive = ch.path === activeChapterPath;
-                    const isRefetchingThis = refetchingChapterPath === ch.path;
-                    return (
-                      <div
-                        key={`${ch.path}-${idx}`}
-                        className={`${styles.TocItemRow} ${isActive ? styles.TocItemActive : ""}`}
-                      >
-                        <button
-                          type="button"
-                          className={styles.TocSelectBtn}
-                          onClick={() => void openChapter(ch.path)}
-                          title={ch.name}
-                        >
-                          <span className={styles.TocChapterTitle}>{ch.name}</span>
-                          <span className={styles.TocBadges}>
-                            {ch.cached ? (
-                              <>
-                                <span
-                                  className={styles.BadgeCached}
-                                  title={
-                                    ch.stubbed
-                                      ? "Cached locally (stubbed on source)"
-                                      : "Cached locally"
-                                  }
-                                >
-                                  CACHED
-                                </span>
-                                {ch.stubbed && (
-                                  <span
-                                    className={styles.BadgeStubNote}
-                                    title="Removed from source; reading from local cache"
-                                  >
-                                    STUB
-                                  </span>
-                                )}
-                              </>
-                            ) : ch.stubbed ? (
-                              <span
-                                className={styles.BadgeStubbed}
-                                title="Removed from source and not cached locally"
-                              >
-                                STUBBED
-                              </span>
-                            ) : null}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          className={styles.ChapterRefetchBtn}
-                          disabled={isRefetchingThis || isLoadingChapter}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void openChapter(ch.path, true);
-                          }}
-                          title={`Refetch "${ch.name}"`}
-                          aria-label={`Refetch ${ch.name}`}
-                        >
-                          <RefreshCwIcon
-                            size={12}
-                            className={isRefetchingThis ? styles.SpinIcon : undefined}
-                          />
-                        </button>
-                      </div>
-                    );
-                  })
-                ) : (
-                  <p style={{ padding: "1rem", fontSize: "0.8rem", opacity: 0.65, textAlign: "center" }}>
-                    {tocFilter ? "No chapters match your filter." : "No chapters in playlist."}
-                  </p>
-                )}
-              </div>
-            </Tabs.Panel>
-
-            <Tabs.Panel value="bookmarks" className={styles.SidebarTabPanel}>
-              <div className={styles.SidebarContent}>
-                {bookmarks.length > 0 ? (
-                  bookmarks.map((bm) => (
-                    <div
-                      key={bm.id}
-                      className={styles.BookmarkItem}
-                      onClick={() => {
-                        if (bm.cfi.startsWith(CHAPTER_BOOKMARK_PREFIX)) {
-                          const targetPath = bm.cfi.slice(CHAPTER_BOOKMARK_PREFIX.length);
-                          void openChapter(targetPath);
-                        }
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: "0.82rem" }}>{bm.chapterTitle}</div>
-                        <div style={{ fontSize: "0.72rem", opacity: 0.65, marginTop: "0.2rem" }}>
-                          {bm.percentage}% • {new Date(bm.createdAt).toLocaleDateString()}
-                        </div>
-                      </div>
-                      <BookMarkedIcon size={14} color="var(--reader-primary)" />
-                    </div>
-                  ))
-                ) : (
-                  <p style={{ padding: "1.5rem 1rem", fontSize: "0.8rem", opacity: 0.6, textAlign: "center" }}>
-                    No bookmarks yet. Click the bookmark icon in the top bar to save your current chapter.
-                  </p>
-                )}
-              </div>
-            </Tabs.Panel>
-
-            <Tabs.Panel value="details" className={styles.SidebarTabPanel}>
-              <div className={styles.DetailsPanel}>
-                <p>
-                  <strong>Title:</strong> {playlist?.title || book.title}
-                </p>
-                <p>
-                  <strong>Author:</strong> {playlist?.author || book.author || "Unknown"}
-                </p>
-                {playlist?.pluginId && (
-                  <p>
-                    <strong>Source Plugin:</strong> {playlist.pluginId}
-                  </p>
-                )}
-                <p>
-                  <strong>Chapters:</strong> {chapters.length} ({playlist?.cachedCount ?? 0} cached,{" "}
-                  {playlist?.stubbedCount ?? 0} stubbed)
-                </p>
-                {playlist?.lastSyncedAt ? (
-                  <p>
-                    <strong>Last Synced:</strong>{" "}
-                    {new Date(playlist.lastSyncedAt).toLocaleString()}
-                  </p>
-                ) : null}
-                {onRefreshCover && (
-                  <div style={{ marginTop: "0.5rem", display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-                    <button
-                      type="button"
-                      className={styles.SecondaryActionBtn}
-                      disabled={isRefreshingCover}
-                      onClick={() => void handleRefreshCoverClick()}
-                    >
-                      <ImageIcon size={14} className={isRefreshingCover ? styles.SpinIcon : undefined} />
-                      <span>{isRefreshingCover ? "Refreshing Cover…" : "Refresh Cover from Source"}</span>
-                    </button>
-                    {coverStatusMsg && (
-                      <span style={{ fontSize: "0.75rem", color: "var(--reader-primary)" }}>
-                        {coverStatusMsg}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-            </Tabs.Panel>
-          </Tabs.Root>
-        </aside>
-
-        {/* ── Reading Stage ── */}
-        <main className={styles.ReadingStage}>
-          {isLoadingPlaylist ? (
-            <div className={styles.StateCard}>
-              <LoaderCircleIcon size={30} className={styles.SpinIcon} />
-              <h3 className={styles.StateTitle}>Loading chapter playlist…</h3>
-            </div>
-          ) : playlistError ? (
-            <div className={styles.StateCard}>
-              <AlertCircleIcon size={30} color="#ba1a1a" />
-              <h3 className={styles.StateTitle}>Could not load novel playlist</h3>
-              <p className={styles.StateMessage}>{playlistError}</p>
-            </div>
-          ) : chapters.length === 0 ? (
-            <div className={styles.StateCard}>
-              <AlertCircleIcon size={30} />
-              <h3 className={styles.StateTitle}>No chapters in playlist</h3>
-              <p className={styles.StateMessage}>
-                Refresh the chapter list from the source to fetch available chapters.
-              </p>
-              <button
-                type="button"
-                className={styles.PrimaryActionBtn}
-                disabled={isRefreshingPlaylist}
-                onClick={() => void handleRefreshPlaylist()}
-              >
-                <RefreshCwIcon size={14} className={isRefreshingPlaylist ? styles.SpinIcon : undefined} />
-                <span>Refresh Chapter List</span>
-              </button>
-            </div>
-          ) : isLoadingChapter && (!chapterData || chapterData.path !== activeChapterPath) ? (
-            <div className={styles.StateCard}>
-              <LoaderCircleIcon size={32} className={styles.SpinIcon} color="var(--reader-primary)" />
-              <h3 className={styles.StateTitle}>
-                {activePlaylistEntry?.cached ? "Opening chapter…" : "Fetching chapter from source…"}
-              </h3>
-              <p className={styles.StateMessage}>
-                {activePlaylistEntry?.name || activeChapterPath}
-              </p>
-              <div className={styles.SkeletonLines} aria-hidden="true">
-                <div className={styles.SkeletonLine} style={{ width: "92%" }} />
-                <div className={styles.SkeletonLine} style={{ width: "100%" }} />
-                <div className={styles.SkeletonLine} style={{ width: "86%" }} />
-                <div className={styles.SkeletonLine} style={{ width: "70%" }} />
-              </div>
-            </div>
-          ) : chapterError && !chapterData ? (
-            <div className={styles.StateCard}>
-              {chapterError.code === "NEEDS_AUTH" ? (
-                <ShieldAlertIcon size={30} />
-              ) : (
-                <AlertCircleIcon size={30} />
-              )}
-              <h3 className={styles.StateTitle}>
-                {chapterError.code === "NEEDS_AUTH"
-                  ? "Browser verification required"
-                  : chapterError.code === "CHAPTER_STUBBED"
-                    ? "Chapter unavailable (Stubbed)"
-                    : "Could not load chapter"}
-              </h3>
-              <p className={styles.StateMessage}>{chapterError.message}</p>
-              <div className={styles.StateActions}>
-                {chapterError.code === "NEEDS_AUTH" && playlist?.pluginId && (
-                  <button
-                    type="button"
-                    className={styles.PrimaryActionBtn}
-                    disabled={isAuthenticating}
-                    onClick={() =>
-                      void handleAuthenticateAndRetry(() => void openChapter(activeChapterPath, true))
-                    }
-                  >
-                    <ShieldAlertIcon size={14} />
-                    <span>{isAuthenticating ? "Waiting…" : "Verify in Browser"}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={styles.SecondaryActionBtn}
-                  onClick={() => void openChapter(activeChapterPath, true)}
-                >
-                  <RefreshCwIcon size={14} />
-                  <span>Refetch Chapter</span>
-                </button>
-                {activeChapterIndex < chapters.length - 1 && (
-                  <button
-                    type="button"
-                    className={styles.SecondaryActionBtn}
-                    onClick={handleNextChapter}
-                  >
-                    <span>Next Chapter</span>
-                    <ChevronRightIcon size={14} />
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : chapterData ? (
-            <div ref={paperRef} className={styles.BookPaperContainer}>
-              {isLoadingChapter && (
-                <div className={styles.LoadingStageBanner}>
-                  <LoaderCircleIcon size={14} className={styles.SpinIcon} />
-                  <span>Refetching chapter…</span>
-                </div>
-              )}
-              <article className={styles.ArticleContainer}>
-                <div className={styles.ChapterHeaderBlock}>
-                  <h1 className={styles.ChapterTitleHeading}>{chapterData.name}</h1>
-                  <div className={styles.ChapterMetaRow}>
-                    {chapterData.releaseTime && <span>{chapterData.releaseTime}</span>}
-                    {chapterData.cached && <span className={styles.BadgeCached}>CACHED</span>}
-                    {chapterData.stubbed && (
-                      <span className={styles.BadgeStubNote}>Stubbed on source (reading cache)</span>
-                    )}
-                    {chapterError && (
-                      <span style={{ color: "#b42318" }}>• {chapterError.message}</span>
-                    )}
-                  </div>
-                </div>
-
-                <div
-                  className={styles.ChapterProse}
-                  style={{
-                    fontFamily: resolvedFontStack,
-                    fontSize: `${fontSize}px`,
-                    lineHeight,
-                    textAlign: isJustified ? "justify" : "left",
-                  }}
-                  // Pre-sanitized by @lnreader/cli (sanitizeChapter)
-                  dangerouslySetInnerHTML={{ __html: chapterData.contentHtml ?? "" }}
-                />
-
-                <div className={styles.ChapterEndNav}>
-                  <button
-                    type="button"
-                    className={styles.SecondaryActionBtn}
-                    disabled={activeChapterIndex <= 0}
-                    onClick={handlePrevChapter}
-                  >
-                    <ChevronLeftIcon size={15} />
-                    <span>Previous Chapter</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.PrimaryActionBtn}
-                    disabled={activeChapterIndex < 0 || activeChapterIndex >= chapters.length - 1}
-                    onClick={handleNextChapter}
-                  >
-                    <span>Next Chapter</span>
-                    <ChevronRightIcon size={15} />
-                  </button>
-                </div>
-              </article>
-            </div>
-          ) : null}
-        </main>
-      </div>
-
-      {/* ── Footer Scrubber ── */}
-      <footer className={`${styles.Footer} ${isZenMode ? styles.FooterHidden : ""}`}>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-          <button
-            type="button"
-            className={styles.IconButton}
-            disabled={activeChapterIndex <= 0}
-            onClick={handlePrevChapter}
-            title="Previous Chapter (Left Arrow)"
-            aria-label="Previous Chapter"
-          >
-            <ChevronLeftIcon size={18} />
-          </button>
-          <button
-            type="button"
-            className={styles.IconButton}
-            disabled={activeChapterIndex < 0 || activeChapterIndex >= chapters.length - 1}
-            onClick={handleNextChapter}
-            title="Next Chapter (Right Arrow)"
-            aria-label="Next Chapter"
-          >
-            <ChevronRightIcon size={18} />
-          </button>
-        </div>
-
-        <div className={styles.FooterSliderGroup}>
-          <Slider.Root
-            className={styles.ScrubberRoot}
-            min={0}
-            max={Math.max(0, chapters.length - 1)}
-            step={1}
-            value={Math.max(0, activeChapterIndex)}
-            disabled={chapters.length <= 1}
-            onValueChange={(nextVal) => {
-              const val = Array.isArray(nextVal) ? nextVal[0] : nextVal;
-              if (typeof val === "number" && chapters[val]) {
-                void openChapter(chapters[val].path);
-              }
-            }}
-          >
-            <Slider.Control className={styles.ScrubberControl}>
-              <Slider.Track className={styles.ScrubberTrack}>
-                <Slider.Indicator className={styles.ScrubberIndicator} />
-                <Slider.Thumb className={styles.ScrubberThumb} aria-label="Chapter progress scrubber" />
-              </Slider.Track>
-            </Slider.Control>
-          </Slider.Root>
-          <span className={styles.ProgressPercent}>{progressPct}%</span>
-        </div>
-
-        <div>
-          {chapters.length > 0 && activeChapterIndex >= 0 && (
-            <span className={styles.LocationLabel}>
-              Ch {activeChapterIndex + 1} / {chapters.length}
-            </span>
-          )}
-        </div>
-      </footer>
-
-      {/* ── Clear Locally Cached Stubbed Chapters Confirmation Dialog ── */}
-      <AlertDialog.Root
-        open={isConfirmClearStubbedOpen}
-        onOpenChange={(open) => {
-          if (!open && !isClearingStubbed) setIsConfirmClearStubbedOpen(false);
-        }}
-      >
-        <AlertDialog.Portal>
-          <AlertDialog.Backdrop className={styles.ModalBackdrop} />
-          <AlertDialog.Popup className={`${styles.ModalPopup} ${themeClass}`}>
-            <div className={styles.ModalHeader}>
-              <AlertDialog.Title className={styles.ModalTitle}>
-                Clear Cached Stubbed Chapters
-              </AlertDialog.Title>
-              <AlertDialog.Close
-                className={styles.IconButton}
-                aria-label="Close confirmation dialog"
-                disabled={isClearingStubbed}
-              >
-                <XIcon size={16} />
-              </AlertDialog.Close>
-            </div>
-            <div className={styles.ModalBody}>
-              <AlertDialog.Description style={{ margin: 0 }}>
+            title="Clear Cached Stubbed Chapters"
+            closeLabel="Close confirmation dialog"
+            closeDisabled={isClearingStubbed}
+            popupClassName={`${styles.ReaderModalPopup} ${themeClass}`}
+            description={
+              <>
                 Delete locally cached JSON files for{" "}
                 <strong>{playlist?.cachedStubbedCount ?? 0}</strong> stubbed chapter(s)? Those
                 chapters were removed from the source and will no longer be readable offline once
                 cleared. Normal cached chapters will not be affected.
-              </AlertDialog.Description>
-            </div>
-            <div className={styles.ModalFooter}>
-              <AlertDialog.Close className={styles.SecondaryActionBtn} disabled={isClearingStubbed}>
-                Cancel
-              </AlertDialog.Close>
-              <button
-                type="button"
-                className={styles.DangerActionBtn}
-                disabled={isClearingStubbed}
-                onClick={() => void handleConfirmClearStubbed()}
+              </>
+            }
+            footer={
+              <>
+                <Button
+                  variant="secondary"
+                  disabled={isClearingStubbed}
+                  onClick={() => setIsConfirmClearStubbedOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  disabled={isClearingStubbed}
+                  onClick={() => void handleConfirmClearStubbed()}
+                >
+                  <Trash2Icon size={14} />
+                  <span>{isClearingStubbed ? "Clearing…" : "Clear Cached Stubs"}</span>
+                </Button>
+              </>
+            }
+          />
+        </>
+      }
+    >
+      {isLoadingPlaylist ? (
+        <div className={styles.StateCard}>
+          <LoaderCircleIcon size={30} className="theia-spin" />
+          <h3 className={styles.StateTitle}>Loading chapter playlist…</h3>
+        </div>
+      ) : playlistError ? (
+        <div className={styles.StateCard}>
+          <AlertCircleIcon size={30} color="#ba1a1a" />
+          <h3 className={styles.StateTitle}>Could not load novel playlist</h3>
+          <p className={styles.StateMessage}>{playlistError}</p>
+        </div>
+      ) : chapters.length === 0 ? (
+        <div className={styles.StateCard}>
+          <AlertCircleIcon size={30} />
+          <h3 className={styles.StateTitle}>No chapters in playlist</h3>
+          <p className={styles.StateMessage}>
+            Refresh the chapter list from the source to fetch available chapters.
+          </p>
+          <Button
+            variant="primary"
+            disabled={isRefreshingPlaylist}
+            onClick={() => void handleRefreshPlaylist()}
+          >
+            <RefreshCwIcon size={14} className={isRefreshingPlaylist ? "theia-spin" : undefined} />
+            <span>Refresh Chapter List</span>
+          </Button>
+        </div>
+      ) : isLoadingChapter && (!chapterData || chapterData.path !== activeChapterPath) ? (
+        <div className={styles.StateCard}>
+          <LoaderCircleIcon size={32} className="theia-spin" color="var(--reader-primary)" />
+          <h3 className={styles.StateTitle}>
+            {activePlaylistEntry?.cached ? "Opening chapter…" : "Fetching chapter from source…"}
+          </h3>
+          <p className={styles.StateMessage}>
+            {activePlaylistEntry?.name || activeChapterPath}
+          </p>
+          <div className={styles.SkeletonLines} aria-hidden="true">
+            <div className={styles.SkeletonLine} style={{ width: "92%" }} />
+            <div className={styles.SkeletonLine} style={{ width: "100%" }} />
+            <div className={styles.SkeletonLine} style={{ width: "86%" }} />
+            <div className={styles.SkeletonLine} style={{ width: "70%" }} />
+          </div>
+        </div>
+      ) : chapterError && !chapterData ? (
+        <div className={styles.StateCard}>
+          {chapterError.code === "NEEDS_AUTH" ? (
+            <ShieldAlertIcon size={30} />
+          ) : (
+            <AlertCircleIcon size={30} />
+          )}
+          <h3 className={styles.StateTitle}>
+            {chapterError.code === "NEEDS_AUTH"
+              ? "Browser verification required"
+              : chapterError.code === "CHAPTER_STUBBED"
+                ? "Chapter unavailable (Stubbed)"
+                : "Could not load chapter"}
+          </h3>
+          <p className={styles.StateMessage}>{chapterError.message}</p>
+          <div className={styles.StateActions}>
+            {chapterError.code === "NEEDS_AUTH" && playlist?.pluginId && (
+              <Button
+                variant="primary"
+                disabled={isAuthenticating}
+                onClick={() =>
+                  void handleAuthenticateAndRetry(() => void openChapter(activeChapterPath, true))
+                }
               >
-                <Trash2Icon size={14} />
-                <span>{isClearingStubbed ? "Clearing…" : "Clear Cached Stubs"}</span>
-              </button>
+                <ShieldAlertIcon size={14} />
+                <span>{isAuthenticating ? "Waiting…" : "Verify in Browser"}</span>
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              onClick={() => void openChapter(activeChapterPath, true)}
+            >
+              <RefreshCwIcon size={14} />
+              <span>Refetch Chapter</span>
+            </Button>
+            {activeChapterIndex < chapters.length - 1 && (
+              <Button variant="secondary" onClick={handleNextChapter}>
+                <span>Next Chapter</span>
+                <ChevronRightIcon size={14} />
+              </Button>
+            )}
+          </div>
+        </div>
+      ) : chapterData ? (
+        <div ref={paperRef} className={styles.BookPaperContainer}>
+          {isLoadingChapter && (
+            <div className={styles.LoadingStageBanner}>
+              <LoaderCircleIcon size={14} className="theia-spin" />
+              <span>Refetching chapter…</span>
             </div>
-          </AlertDialog.Popup>
-        </AlertDialog.Portal>
-      </AlertDialog.Root>
-    </div>
+          )}
+          <article className={styles.ArticleContainer}>
+            <div className={styles.ChapterHeaderBlock}>
+              <h1 className={styles.ChapterTitleHeading}>{chapterData.name}</h1>
+              <div className={styles.ChapterMetaRow}>
+                {chapterData.releaseTime && <span>{chapterData.releaseTime}</span>}
+                {chapterData.cached && <span className={styles.BadgeCached}>CACHED</span>}
+                {chapterData.stubbed && (
+                  <span className={styles.BadgeStubNote}>Stubbed on source (reading cache)</span>
+                )}
+                {chapterError && (
+                  <span style={{ color: "#b42318" }}>• {chapterError.message}</span>
+                )}
+              </div>
+            </div>
+
+            <div
+              className={styles.ChapterProse}
+              style={{
+                fontFamily: resolvedFontStack,
+                fontSize: `${appearance.fontSize}px`,
+                lineHeight: appearance.lineHeight,
+                textAlign: appearance.isJustified ? "justify" : "left",
+              }}
+              // Pre-sanitized by @lnreader/cli (sanitizeChapter)
+              dangerouslySetInnerHTML={{ __html: chapterData.contentHtml ?? "" }}
+            />
+
+            <div className={styles.ChapterEndNav}>
+              <Button
+                variant="secondary"
+                disabled={activeChapterIndex <= 0}
+                onClick={handlePrevChapter}
+              >
+                <ChevronLeftIcon size={15} />
+                <span>Previous Chapter</span>
+              </Button>
+              <Button
+                variant="primary"
+                disabled={activeChapterIndex < 0 || activeChapterIndex >= chapters.length - 1}
+                onClick={handleNextChapter}
+              >
+                <span>Next Chapter</span>
+                <ChevronRightIcon size={15} />
+              </Button>
+            </div>
+          </article>
+        </div>
+      ) : null}
+    </ReaderShell>
   );
 }

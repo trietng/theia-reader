@@ -1,0 +1,558 @@
+/* ========================================================================= */
+/* Shared Reader Shell Styles - Folio Design System                          */
+/* ========================================================================= */
+
+.ReaderRoot {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: var(--reader-stage-bg, #eceef2);
+  color: var(--reader-text, #191c1f);
+  font-family: "Hanken Grotesk", sans-serif;
+  user-select: none;
+
+  /* Bridge shared <Button> tokens into reader themes */
+  --btn-primary-bg: var(--reader-primary);
+  --btn-primary-hover: var(--reader-primary);
+  --btn-secondary-border: var(--reader-chrome-border);
+  --btn-secondary-fg: var(--reader-text);
+  --btn-secondary-hover: rgba(134, 115, 109, 0.12);
+}
+
+.Selectable {
+  user-select: auto;
+}
+
+/* ── Themes ── */
+.ThemeParchment {
+  --reader-stage-bg: #ede8dd;
+  --reader-paper-bg: #fbf8f1;
+  --reader-paper-border: #e2ddd2;
+  --reader-text: #24272a;
+  --reader-chrome-bg: #f8f6f0;
+  --reader-chrome-border: rgba(134, 115, 109, 0.25);
+  --reader-primary: #8c4a32;
+  --reader-primary-container: #ffdbcf;
+  --reader-surface-low: #f2ede4;
+  --reader-surface-card: #ffffff;
+  --reader-muted: #6f6960;
+  --btn-primary-fg: #ffffff;
+}
+
+.ThemeCrisp {
+  --reader-stage-bg: #f0f2f5;
+  --reader-paper-bg: #ffffff;
+  --reader-paper-border: #e1e4e8;
+  --reader-text: #191c1f;
+  --reader-chrome-bg: #f8f9fd;
+  --reader-chrome-border: rgba(134, 115, 109, 0.2);
+  --reader-primary: #6f331d;
+  --reader-primary-container: #ffdbcf;
+  --reader-surface-low: #eceef2;
+  --reader-surface-card: #ffffff;
+  --reader-muted: #63686f;
+  --btn-primary-fg: #ffffff;
+}
+
+.ThemeSepia {
+  --reader-stage-bg: #e6dcbe;
+  --reader-paper-bg: #f4ebd9;
+  --reader-paper-border: #dcd0b7;
+  --reader-text: #382e2b;
+  --reader-chrome-bg: #ebe0ca;
+  --reader-chrome-border: rgba(90, 64, 0, 0.2);
+  --reader-primary: #785600;
+  --reader-primary-container: #ffdea4;
+  --reader-surface-low: #dfd4bc;
+  --reader-surface-card: #f9f3e6;
+  --reader-muted: #6e5f4b;
+  --btn-primary-fg: #ffffff;
+}
+
+.ThemeNight {
+  --reader-stage-bg: #141517;
+  --reader-paper-bg: #1a1c1e;
+  --reader-paper-border: #2e3134;
+  --reader-text: #dcd7ce;
+  --reader-chrome-bg: #1e2023;
+  --reader-chrome-border: rgba(255, 255, 255, 0.1);
+  --reader-primary: #ffb59c;
+  --reader-primary-container: #8c4a32;
+  --reader-surface-low: #191c1f;
+  --reader-surface-card: #25282c;
+  --reader-muted: #9b958b;
+  --btn-primary-fg: #141517;
+}
+
+/* ── Top Header Bar ── */
+.Header {
+  height: 48px;
+  background-color: var(--reader-chrome-bg);
+  border-bottom: 1px solid var(--reader-chrome-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0 1rem;
+  z-index: 30;
+  flex-shrink: 0;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.HeaderHidden {
+  height: 0;
+  overflow: hidden;
+  border-bottom: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ExitZenButton {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 32px;
+  padding: 0 0.7rem;
+  border-radius: 9999px;
+  border: 1px solid var(--reader-chrome-border);
+  background-color: var(--reader-surface-card);
+  color: var(--reader-text);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.76rem;
+  font-weight: 500;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+  opacity: 0.65;
+  transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.ExitZenButton:hover,
+.ExitZenButton:focus-visible {
+  opacity: 1;
+  color: var(--reader-primary);
+  border-color: var(--reader-primary);
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.HeaderLeft,
+.HeaderRight {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.HeaderLeft {
+  flex: 1;
+  min-width: 0;
+}
+
+.HeaderRight {
+  flex-shrink: 0;
+}
+
+.Divider {
+  width: 1px;
+  height: 16px;
+  background-color: var(--reader-chrome-border);
+  margin: 0 0.2rem;
+  flex-shrink: 0;
+}
+
+.BookTitleGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.BreadcrumbSep {
+  opacity: 0.4;
+  flex-shrink: 0;
+}
+
+.BrandLabel {
+  font-family: "Literata", serif;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--reader-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.BookTitleText {
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--reader-text);
+  opacity: 0.82;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.ChapterText {
+  font-size: 0.8rem;
+  color: var(--reader-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.IconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--reader-text);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.IconButton:hover:not(:disabled) {
+  background-color: rgba(134, 115, 109, 0.15);
+  color: var(--reader-primary);
+}
+
+.IconButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.IconButtonActive {
+  background-color: var(--reader-primary-container);
+  color: var(--reader-primary);
+}
+
+/* ── Typography & Appearance Popover ── */
+.PopoverPositioner {
+  outline: 0;
+  z-index: 60;
+}
+
+.Popover {
+  width: 320px;
+  background-color: var(--reader-surface-card);
+  color: var(--reader-text);
+  border: 1px solid var(--reader-chrome-border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  padding: 1rem;
+  outline: none;
+  transform-origin: var(--transform-origin);
+  transition: transform 0.14s ease-out, opacity 0.14s ease-out;
+
+  --rac-border: var(--reader-chrome-border);
+  --rac-hover: rgba(134, 115, 109, 0.1);
+  --rac-active-bg: var(--reader-primary-container);
+  --rac-primary: var(--reader-primary);
+  --rac-track-bg: rgba(134, 115, 109, 0.25);
+}
+
+.Popover[data-starting-style],
+.Popover[data-ending-style] {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+}
+
+.PopoverTitle {
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin: 0 0 0.75rem 0;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--reader-chrome-border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* ── Main Body & Collapsible Sidebar ── */
+.ReaderBody {
+  flex: 1;
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.Sidebar {
+  width: var(--reader-sidebar-width, 310px);
+  background-color: var(--reader-surface-low);
+  border-right: 1px solid var(--reader-chrome-border);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  z-index: 20;
+  min-height: 0;
+  transition: transform 0.2s ease, width 0.2s ease;
+}
+
+.SidebarClosed {
+  transform: translateX(-100%);
+  width: 0;
+  overflow: hidden;
+  border: none;
+}
+
+.SidebarHeader {
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--reader-chrome-border);
+}
+
+.SidebarBookTitle {
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin: 0;
+  color: var(--reader-text);
+}
+
+.SidebarBookAuthor {
+  font-size: 0.78rem;
+  margin: 0.2rem 0 0;
+  opacity: 0.72;
+}
+
+.SidebarTabsRoot {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.SidebarTabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-bottom: 1px solid var(--reader-chrome-border);
+  background-color: var(--reader-chrome-bg);
+  flex-shrink: 0;
+}
+
+.SidebarTabBtn {
+  padding: 0.6rem 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--reader-text);
+  opacity: 0.7;
+  cursor: pointer;
+  outline: none;
+}
+
+.SidebarTabBtn:hover {
+  opacity: 1;
+}
+
+.SidebarTabBtn[data-active] {
+  opacity: 1;
+  color: var(--reader-primary);
+  border-bottom-color: var(--reader-primary);
+  font-weight: 600;
+}
+
+.SidebarTabPanel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  outline: none;
+}
+
+.SidebarTabPanel[hidden] {
+  display: none;
+}
+
+.SidebarContent {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.45rem;
+}
+
+.SidebarEmptyText {
+  padding: 1.5rem 1rem;
+  font-size: 0.8rem;
+  opacity: 0.6;
+  text-align: center;
+  margin: 0;
+}
+
+.BookmarkItem {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.5rem 0.6rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  cursor: pointer;
+  border: 1px solid var(--reader-chrome-border);
+  margin-bottom: 0.4rem;
+  background-color: var(--reader-surface-card);
+}
+
+.BookmarkItem:hover {
+  border-color: var(--reader-primary);
+}
+
+.BookmarkTitle {
+  font-weight: 600;
+  font-size: 0.82rem;
+}
+
+.BookmarkMeta {
+  font-size: 0.72rem;
+  opacity: 0.65;
+  margin-top: 0.2rem;
+}
+
+.DetailsPanel {
+  padding: 1rem;
+  font-size: 0.82rem;
+  line-height: 1.6;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.DetailsPanel p {
+  margin: 0;
+}
+
+/* ── Reading Stage ── */
+.ReadingStage {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--reader-stage-bg);
+  overflow: hidden;
+  padding: 1rem;
+  min-width: 0;
+}
+
+/* ── Bottom Footer Scrubber ── */
+.Footer {
+  height: 44px;
+  background-color: var(--reader-chrome-bg);
+  border-top: 1px solid var(--reader-chrome-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 1.25rem;
+  z-index: 30;
+  flex-shrink: 0;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.FooterHidden {
+  height: 0;
+  overflow: hidden;
+  border-top: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.FooterNavGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.FooterSliderGroup {
+  flex: 1;
+  max-width: 600px;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0 1rem;
+}
+
+.ScrubberRoot {
+  flex: 1;
+}
+
+.ScrubberControl {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0.45rem 0;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.ScrubberTrack {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 9999px;
+  background-color: rgba(134, 115, 109, 0.25);
+}
+
+.ScrubberIndicator {
+  position: absolute;
+  height: 100%;
+  border-radius: 9999px;
+  background-color: var(--reader-primary);
+}
+
+.ScrubberThumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 9999px;
+  background-color: var(--reader-primary);
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  outline: none;
+  transition: transform 0.12s ease;
+}
+
+.ScrubberThumb:hover,
+.ScrubberThumb[data-dragging] {
+  transform: scale(1.18);
+}
+
+.ProgressPercent {
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--reader-primary);
+  min-width: 36px;
+}
+
+.FooterLocationGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.LocationLabel {
+  font-size: 0.75rem;
+  color: var(--reader-text);
+  opacity: 0.7;
+  white-space: nowrap;
+}

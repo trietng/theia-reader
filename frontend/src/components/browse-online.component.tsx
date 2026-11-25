@@ -1,4 +1,3 @@
-import { Dialog } from "@base-ui/react/dialog";
 import {
   AlertCircleIcon,
   BookOpenIcon,
@@ -9,13 +8,17 @@ import {
   ClockIcon,
   FlameIcon,
   GlobeIcon,
+  Link2Icon,
   LoaderCircleIcon,
+  MinusIcon,
   PinIcon,
   PlusIcon,
   RefreshCwIcon,
+  RotateCcwIcon,
   SearchIcon,
   SettingsIcon,
   ShieldAlertIcon,
+  SlidersHorizontalIcon,
   StarIcon,
   XIcon,
 } from "lucide-react";
@@ -24,34 +27,111 @@ import {
   OnlineSourcesService,
   type LNReaderCLICheckResult,
   type NodeCheckResult,
+  type OnlineFilterInput,
   type OnlineNovelDetail,
   type OnlineNovelSummary,
   type OnlinePlugin,
+  type OnlinePluginFilter,
 } from "../../bindings/theia/internal/service";
-import type { Bookshelf, OnlineSourceBook } from "./bookshelf.types";
+import { BookCoverFrame } from "./book-cover-frame.component";
+import {
+  type Bookshelf,
+  type OnlineSourceBook,
+  coverBgFromKey,
+} from "./bookshelf.types";
+import { Button } from "./button.component";
+import { EmptyState } from "./empty-state.component";
+import { Modal } from "./modal.component";
+import { ToggleSwitch } from "./toggle-switch.component";
 import styles from "./browse-online.module.css";
-
-const COVER_PALETTE = [
-  "#2b3a42",
-  "#72351f",
-  "#5a4000",
-  "#5e2235",
-  "#1c3b47",
-  "#6b2424",
-  "#374b41",
-  "#4a3832",
-  "#8c4a32",
-  "#36443c",
-];
 
 type BrowseMode = "popular" | "latest" | "search";
 
-function coverBgFromKey(key: string): string {
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) {
-    hash = (hash * 31 + key.charCodeAt(i)) | 0;
+type FilterDraftValue =
+  | string
+  | boolean
+  | string[]
+  | { include: string[]; exclude: string[] };
+
+type FilterDraftMap = Record<string, FilterDraftValue>;
+
+function sameStringList(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const sa = [...a].sort();
+  const sb = [...b].sort();
+  return sa.every((v, i) => v === sb[i]);
+}
+
+function defaultDraftFromFilters(filters: OnlinePluginFilter[]): FilterDraftMap {
+  const draft: FilterDraftMap = {};
+  for (const f of filters) {
+    switch (f.type) {
+      case "Switch":
+        draft[f.key] = Boolean(f.defaultBool);
+        break;
+      case "Checkbox":
+        draft[f.key] = [...(f.defaultList ?? [])];
+        break;
+      case "XCheckbox":
+        draft[f.key] = {
+          include: [...(f.defaultInclude ?? [])],
+          exclude: [...(f.defaultExclude ?? [])],
+        };
+        break;
+      default:
+        draft[f.key] = f.defaultText ?? "";
+        break;
+    }
   }
-  return COVER_PALETTE[Math.abs(hash) % COVER_PALETTE.length];
+  return draft;
+}
+
+function serializeModifiedFilters(
+  filters: OnlinePluginFilter[],
+  draft: FilterDraftMap,
+): OnlineFilterInput[] {
+  const out: OnlineFilterInput[] = [];
+  for (const f of filters) {
+    const val = draft[f.key];
+    if (val === undefined) continue;
+    switch (f.type) {
+      case "Switch": {
+        const b = Boolean(val);
+        if (b !== Boolean(f.defaultBool)) {
+          out.push({ key: f.key, value: b ? "true" : "false" });
+        }
+        break;
+      }
+      case "Checkbox": {
+        const list = Array.isArray(val) ? val : [];
+        if (!sameStringList(list, f.defaultList ?? [])) {
+          out.push({ key: f.key, value: list.join(",") });
+        }
+        break;
+      }
+      case "XCheckbox": {
+        const obj =
+          typeof val === "object" && val !== null && !Array.isArray(val)
+            ? val
+            : { include: [], exclude: [] };
+        const defInc = f.defaultInclude ?? [];
+        const defExc = f.defaultExclude ?? [];
+        if (!sameStringList(obj.include, defInc) || !sameStringList(obj.exclude, defExc)) {
+          const tokens = [...obj.include, ...obj.exclude.map((v) => `-${v}`)];
+          out.push({ key: f.key, value: tokens.join(",") });
+        }
+        break;
+      }
+      default: {
+        const s = typeof val === "string" ? val : "";
+        if (s !== (f.defaultText ?? "")) {
+          out.push({ key: f.key, value: s });
+        }
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 function novelKey(pluginId: string, path: string): string {
@@ -110,26 +190,19 @@ function CoverVisual({ src, referer, title, subtitle, fallbackBg, className }: C
     setFailedSrc(effectiveSrc ?? null);
   };
 
-  if (showImage) {
-    return (
-      <div className={`${styles.CoverImageFrame} ${className ?? ""}`}>
-        <img
-          src={effectiveSrc}
-          alt={title}
-          loading="lazy"
-          className={styles.CoverImage}
-          onError={handleImgError}
-        />
-      </div>
-    );
-  }
-
   return (
-    <div className={`${styles.Cover} ${className ?? ""}`} style={{ background: fallbackBg }}>
-      <div className={styles.Spine} />
-      <h4 className={styles.CoverTitle}>{title}</h4>
-      {subtitle && <p className={styles.CoverAuthor}>{subtitle}</p>}
-    </div>
+    <BookCoverFrame
+      src={showImage ? effectiveSrc : null}
+      alt={title}
+      title={title}
+      subtitle={subtitle}
+      fallbackBg={fallbackBg}
+      fit="cover"
+      compact
+      lazy
+      onImageError={handleImgError}
+      className={className}
+    />
   );
 }
 
@@ -168,7 +241,6 @@ export function BrowseOnline({
   const [mode, setMode] = useState<BrowseMode>("popular");
   const [searchInput, setSearchInput] = useState("");
   const [submittedQuery, setSubmittedQuery] = useState("");
-  const [searchAllInLang, setSearchAllInLang] = useState(false);
   const [page, setPage] = useState(1);
   const [novels, setNovels] = useState<OnlineNovelSummary[]>([]);
   const [isLoadingNovels, setIsLoadingNovels] = useState(false);
@@ -188,11 +260,26 @@ export function BrowseOnline({
   const [isImportingDetail, setIsImportingDetail] = useState(false);
   const [openingChapterPath, setOpeningChapterPath] = useState<string | null>(null);
 
+  // Source-specific browse filters state
+  const [pluginFilters, setPluginFilters] = useState<OnlinePluginFilter[]>([]);
+  const [appliedFilters, setAppliedFilters] = useState<OnlineFilterInput[]>([]);
+  const [filterDraft, setFilterDraft] = useState<FilterDraftMap>({});
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+
+  // Open novel by URL dialog state
+  const [isUrlDialogOpen, setIsUrlDialogOpen] = useState(false);
+  const [novelUrlInput, setNovelUrlInput] = useState("");
+  const [isResolvingUrl, setIsResolvingUrl] = useState(false);
+  const [urlResolveError, setUrlResolveError] = useState("");
+  const [urlNeedsAuthPluginId, setUrlNeedsAuthPluginId] = useState("");
+
   const searchInputId = useId();
   const runtimeSeqRef = useRef(0);
   const pluginsSeqRef = useRef(0);
   const novelsSeqRef = useRef(0);
   const detailSeqRef = useRef(0);
+  const filtersSeqRef = useRef(0);
+  const filterCacheRef = useRef<Map<string, OnlinePluginFilter[]>>(new Map());
 
   const nodeReady = Boolean(nodeCheck?.found && nodeCheck?.isSupported);
   const runtimeReady = Boolean(nodeReady && cliCheck?.installed);
@@ -257,41 +344,83 @@ export function BrowseOnline({
     }
   }, []);
 
-  const checkRuntimeAndLoad = useCallback(async () => {
-    const seq = ++runtimeSeqRef.current;
-    setIsCheckingRuntime(true);
-    try {
-      const nodeRes = await OnlineSourcesService.CheckNode();
-      if (runtimeSeqRef.current !== seq) return;
-      setNodeCheck(nodeRes);
-
-      if (nodeRes.found && nodeRes.isSupported) {
-        const cliRes = await OnlineSourcesService.CheckLNReaderCLI();
+  const checkRuntimeAndLoad = useCallback(
+    async (refreshPlugins = false) => {
+      const seq = ++runtimeSeqRef.current;
+      setIsCheckingRuntime(true);
+      try {
+        const nodeRes = await OnlineSourcesService.CheckNode();
         if (runtimeSeqRef.current !== seq) return;
-        setCliCheck(cliRes);
-        setIsCheckingRuntime(false);
-        if (cliRes.installed) {
-          void loadPlugins(false);
+        setNodeCheck(nodeRes);
+
+        if (nodeRes.found && nodeRes.isSupported) {
+          const cliRes = await OnlineSourcesService.CheckLNReaderCLI();
+          if (runtimeSeqRef.current !== seq) return;
+          setCliCheck(cliRes);
+          setIsCheckingRuntime(false);
+          if (cliRes.installed) {
+            if (refreshPlugins) {
+              filterCacheRef.current.clear();
+            }
+            void loadPlugins(refreshPlugins);
+          }
+        } else {
+          setCliCheck(null);
+          setIsCheckingRuntime(false);
         }
-      } else {
-        setCliCheck(null);
+      } catch {
+        if (runtimeSeqRef.current !== seq) return;
         setIsCheckingRuntime(false);
       }
-    } catch {
-      if (runtimeSeqRef.current !== seq) return;
-      setIsCheckingRuntime(false);
-    }
-  }, [loadPlugins]);
+    },
+    [loadPlugins],
+  );
 
   useEffect(() => {
-    void checkRuntimeAndLoad();
+    void checkRuntimeAndLoad(runtimeRefreshKey > 0);
     return () => {
       runtimeSeqRef.current += 1;
       pluginsSeqRef.current += 1;
       novelsSeqRef.current += 1;
       detailSeqRef.current += 1;
+      filtersSeqRef.current += 1;
     };
   }, [checkRuntimeAndLoad, runtimeRefreshKey]);
+
+  // Load source-specific browse filters whenever the selected plugin changes
+  useEffect(() => {
+    setAppliedFilters([]);
+    setIsFiltersOpen(false);
+    if (!runtimeReady || !selectedPluginId) {
+      setPluginFilters([]);
+      setFilterDraft({});
+      return;
+    }
+
+    const cached = filterCacheRef.current.get(selectedPluginId);
+    if (cached) {
+      setPluginFilters(cached);
+      setFilterDraft(defaultDraftFromFilters(cached));
+      return;
+    }
+
+    const seq = ++filtersSeqRef.current;
+    setPluginFilters([]);
+    setFilterDraft({});
+    OnlineSourcesService.GetOnlinePluginFilters(selectedPluginId)
+      .then((listRaw) => {
+        if (filtersSeqRef.current !== seq) return;
+        const list = listRaw ?? [];
+        filterCacheRef.current.set(selectedPluginId, list);
+        setPluginFilters(list);
+        setFilterDraft(defaultDraftFromFilters(list));
+      })
+      .catch(() => {
+        if (filtersSeqRef.current !== seq) return;
+        setPluginFilters([]);
+        setFilterDraft({});
+      });
+  }, [runtimeReady, selectedPluginId]);
 
   const togglePinPlugin = async (pluginId: string) => {
     const wasPinned = pinnedPluginIds.includes(pluginId);
@@ -347,8 +476,7 @@ export function BrowseOnline({
   const activePlugin = selectedPluginId ? pluginMap.get(selectedPluginId) ?? null : null;
 
   const fetchNovels = useCallback(async () => {
-    if (!runtimeReady) return;
-    if (mode !== "search" && !selectedPluginId) return;
+    if (!runtimeReady || !selectedPluginId) return;
     if (mode === "search" && !submittedQuery.trim()) {
       setNovels([]);
       setNovelsError("");
@@ -366,13 +494,10 @@ export function BrowseOnline({
 
     try {
       if (mode === "search") {
-        const targetPlugin = searchAllInLang ? "" : selectedPluginId;
-        const targetLang = searchAllInLang && selectedLang !== "All" ? selectedLang : "";
         const groups =
           (await OnlineSourcesService.SearchOnlinePlugins(
             submittedQuery.trim(),
-            targetPlugin,
-            targetLang,
+            selectedPluginId,
             page,
             12
           )) ?? [];
@@ -387,7 +512,7 @@ export function BrowseOnline({
             flat.push(...group.results);
           }
           if (group.errorCode === "NEEDS_AUTH" && !firstAuthPlugin) {
-            firstAuthPlugin = group.plugin || targetPlugin;
+            firstAuthPlugin = group.plugin || selectedPluginId;
             firstAuthError = group.error;
           }
           if (group.error) {
@@ -407,7 +532,8 @@ export function BrowseOnline({
         const res = await OnlineSourcesService.BrowseOnlinePlugin(
           selectedPluginId,
           mode === "latest",
-          page
+          page,
+          mode === "popular" ? appliedFilters : []
         );
         if (novelsSeqRef.current !== seq) return;
         if (res.errorCode || res.error) {
@@ -430,7 +556,7 @@ export function BrowseOnline({
         setIsLoadingNovels(false);
       }
     }
-  }, [runtimeReady, mode, selectedPluginId, submittedQuery, searchAllInLang, selectedLang, page]);
+  }, [runtimeReady, mode, selectedPluginId, submittedQuery, page, appliedFilters]);
 
   useEffect(() => {
     void fetchNovels();
@@ -457,7 +583,6 @@ export function BrowseOnline({
   const handleSelectPlugin = (pluginId: string) => {
     setSelectedPluginId(pluginId);
     setPage(1);
-    setSearchAllInLang(false);
     if (mode === "search" && !submittedQuery.trim()) {
       setMode("popular");
     }
@@ -477,9 +602,61 @@ export function BrowseOnline({
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = searchInput.trim();
-    if (!trimmed) return;
+    if (!trimmed || !selectedPluginId) return;
     setSubmittedQuery(trimmed);
     setMode("search");
+    setPage(1);
+  };
+
+  const handleResolveNovelUrl = async (overrideUrl?: string) => {
+    const targetUrl = (overrideUrl ?? novelUrlInput).trim();
+    if (!targetUrl || isResolvingUrl) return;
+    setIsResolvingUrl(true);
+    setUrlResolveError("");
+    setUrlNeedsAuthPluginId("");
+    try {
+      const detail = await OnlineSourcesService.ResolveOnlineNovelURL(targetUrl, true);
+      if (detail.errorCode || detail.error) {
+        setUrlResolveError(detail.error || "Failed to resolve novel URL.");
+        if (detail.errorCode === "NEEDS_AUTH") {
+          setUrlNeedsAuthPluginId(detail.pluginId || "");
+        }
+        return;
+      }
+      setIsUrlDialogOpen(false);
+      setNovelUrlInput("");
+      setUrlResolveError("");
+      setUrlNeedsAuthPluginId("");
+      detailSeqRef.current += 1;
+      setSelectedNovel({
+        name: detail.name,
+        path: detail.path,
+        cover: detail.cover,
+        pluginId: detail.pluginId,
+      });
+      setNovelDetail(detail);
+      setDetailError("");
+      setDetailNeedsAuthPluginId("");
+      setChapterFilter("");
+      setIsLoadingDetail(false);
+    } catch (err) {
+      setUrlResolveError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsResolvingUrl(false);
+    }
+  };
+
+  const handleApplyFilters = () => {
+    const serialized = serializeModifiedFilters(pluginFilters, filterDraft);
+    setAppliedFilters(serialized);
+    setPage(1);
+    setIsFiltersOpen(false);
+  };
+
+  const handleResetFilters = () => {
+    const reset = defaultDraftFromFilters(pluginFilters);
+    setFilterDraft(reset);
+    setAppliedFilters([]);
     setPage(1);
   };
 
@@ -582,8 +759,8 @@ export function BrowseOnline({
   if (isCheckingRuntime) {
     return (
       <main className={styles.BrowseRoot}>
-        <div className={styles.GateContainer}>
-          <LoaderCircleIcon size={28} className={styles.SpinIcon} />
+        <div className={styles.StateCenter}>
+          <LoaderCircleIcon size={28} className="theia-spin" />
           <p className={styles.EmptyDescription}>Checking online sources runtime…</p>
         </div>
       </main>
@@ -593,16 +770,32 @@ export function BrowseOnline({
   if (!runtimeReady) {
     return (
       <main className={styles.BrowseRoot}>
-        <div className={styles.GateContainer}>
-          <div className={styles.EmptyIconWrapper}>
-            <GlobeIcon size={28} />
-          </div>
-          <h2 className={styles.EmptyTitle}>Set up Online Sources</h2>
-          <p className={styles.EmptyDescription}>
-            Browse Online Sources is powered by <code className={styles.InlineCode}>@lnreader/cli</code>{" "}
-            and requires Node.js 22 or newer on your local PATH.
-          </p>
-
+        <EmptyState
+          variant="plain"
+          className={styles.GateEmptyState}
+          icon={<GlobeIcon size={28} />}
+          title="Set up Online Sources"
+          description={
+            <>
+              Browse Online Sources is powered by <code className={styles.InlineCode}>@lnreader/cli</code>{" "}
+              and requires Node.js 22 or newer on your local PATH.
+            </>
+          }
+          actions={
+            <>
+              {onOpenOnlineSettings && (
+                <Button variant="primary" onClick={onOpenOnlineSettings}>
+                  <SettingsIcon size={14} />
+                  <span>Open Online Sources Settings</span>
+                </Button>
+              )}
+              <Button variant="secondary" onClick={() => void checkRuntimeAndLoad()}>
+                <RefreshCwIcon size={14} />
+                <span>Re-check</span>
+              </Button>
+            </>
+          }
+        >
           <div className={styles.GateChecklist}>
             <div className={styles.GateCheckItem}>
               {nodeReady ? (
@@ -629,28 +822,7 @@ export function BrowseOnline({
               </span>
             </div>
           </div>
-
-          <div className={styles.GateActions}>
-            {onOpenOnlineSettings && (
-              <button
-                type="button"
-                className={styles.EmptyResetBtn}
-                onClick={onOpenOnlineSettings}
-              >
-                <SettingsIcon size={14} />
-                <span>Open Online Sources Settings</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className={styles.SecondaryBtn}
-              onClick={() => void checkRuntimeAndLoad()}
-            >
-              <RefreshCwIcon size={14} />
-              <span>Re-check</span>
-            </button>
-          </div>
-        </div>
+        </EmptyState>
       </main>
     );
   }
@@ -679,7 +851,7 @@ export function BrowseOnline({
             >
               <RefreshCwIcon
                 size={13}
-                className={isLoadingPlugins ? styles.SpinIcon : undefined}
+                className={isLoadingPlugins ? "theia-spin" : undefined}
               />
             </button>
           </div>
@@ -713,19 +885,15 @@ export function BrowseOnline({
           <div className={styles.PluginList}>
             {isLoadingPlugins && plugins.length === 0 ? (
               <div className={styles.RailStatus}>
-                <LoaderCircleIcon size={16} className={styles.SpinIcon} />
+                <LoaderCircleIcon size={16} className="theia-spin" />
                 <span>Loading sources…</span>
               </div>
             ) : pluginsError && plugins.length === 0 ? (
               <div className={styles.RailError}>
                 <p>{pluginsError}</p>
-                <button
-                  type="button"
-                  className={styles.SecondaryBtn}
-                  onClick={() => void loadPlugins(true)}
-                >
+                <Button variant="secondary" onClick={() => void loadPlugins(true)}>
                   Retry
-                </button>
+                </Button>
               </div>
             ) : filteredPlugins.length === 0 ? (
               <div className={styles.RailStatus}>No matching sources.</div>
@@ -796,10 +964,37 @@ export function BrowseOnline({
               </div>
 
               <div className={styles.HeaderActions}>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setUrlResolveError("");
+                    setUrlNeedsAuthPluginId("");
+                    setIsUrlDialogOpen(true);
+                  }}
+                  title="Open or import a web novel directly from its URL"
+                >
+                  <Link2Icon size={13} />
+                  <span>Open URL</span>
+                </Button>
+
+                {activePlugin && pluginFilters.length > 0 && mode === "popular" && (
+                  <Button
+                    variant="secondary"
+                    className={appliedFilters.length > 0 ? styles.FilterBtnActive : undefined}
+                    onClick={() => setIsFiltersOpen(true)}
+                    title={`Filter popular novels on ${activePlugin.name}`}
+                  >
+                    <SlidersHorizontalIcon size={13} />
+                    <span>Filters</span>
+                    {appliedFilters.length > 0 && (
+                      <span className={styles.FilterCountBadge}>{appliedFilters.length}</span>
+                    )}
+                  </Button>
+                )}
+
                 {activePlugin && (
-                  <button
-                    type="button"
-                    className={styles.SecondaryBtn}
+                  <Button
+                    variant="secondary"
                     onClick={() =>
                       void handleAuthenticatePlugin(activePlugin.id, () => void fetchNovels())
                     }
@@ -807,12 +1002,12 @@ export function BrowseOnline({
                     title={`Open browser to sign in or verify ${activePlugin.name}`}
                   >
                     {isAuthenticating ? (
-                      <LoaderCircleIcon size={13} className={styles.SpinIcon} />
+                      <LoaderCircleIcon size={13} className="theia-spin" />
                     ) : (
                       <ShieldAlertIcon size={13} />
                     )}
                     <span>{isAuthenticating ? "Verifying…" : "Verify"}</span>
-                  </button>
+                  </Button>
                 )}
 
                 <div className={styles.ModeTabs} role="group" aria-label="Browse mode">
@@ -838,6 +1033,7 @@ export function BrowseOnline({
                   type="button"
                   className={`${styles.ModeTab} ${mode === "search" ? styles.ModeTabActive : ""}`}
                   onClick={() => handleModeChange("search")}
+                  disabled={!selectedPluginId}
                 >
                   <SearchIcon size={13} />
                   <span>Search</span>
@@ -853,13 +1049,10 @@ export function BrowseOnline({
                   id={searchInputId}
                   type="search"
                   className={styles.SearchInput}
-                  placeholder={
-                    searchAllInLang
-                      ? `Search across ${selectedLang === "All" ? "all" : selectedLang} sources…`
-                      : `Search ${activePlugin?.name ?? "selected source"}…`
-                  }
+                  placeholder={`Search ${activePlugin?.name ?? "selected source"}…`}
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
+                  disabled={!selectedPluginId}
                 />
                 {searchInput && (
                   <button
@@ -879,23 +1072,14 @@ export function BrowseOnline({
                 )}
               </div>
 
-              <button type="submit" className={styles.SearchSubmitBtn} disabled={!searchInput.trim()}>
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                disabled={!selectedPluginId || !searchInput.trim()}
+              >
                 Search
-              </button>
-
-              <label className={styles.SearchScopeToggle}>
-                <input
-                  type="checkbox"
-                  checked={searchAllInLang}
-                  onChange={(e) => {
-                    setSearchAllInLang(e.target.checked);
-                    setPage(1);
-                  }}
-                />
-                <span>
-                  All {selectedLang === "All" ? "sources" : `${selectedLang} sources`}
-                </span>
-              </label>
+              </Button>
             </form>
           </header>
 
@@ -937,81 +1121,81 @@ export function BrowseOnline({
           <div className={styles.ScrollArea}>
             {isLoadingNovels ? (
               <div className={styles.StateCenter}>
-                <LoaderCircleIcon size={26} className={styles.SpinIcon} />
+                <LoaderCircleIcon size={26} className="theia-spin" />
                 <p className={styles.EmptyDescription}>
                   {mode === "search"
-                    ? "Searching online sources…"
+                    ? `Searching ${activePlugin?.name ?? "source"}…`
                     : `Loading ${mode} novels from ${activePlugin?.name ?? "source"}…`}
                 </p>
               </div>
             ) : novelsError ? (
-              <div className={styles.EmptyContainer}>
-                <div className={styles.EmptyIconWrapper}>
-                  {novelsNeedsAuthPluginId ? (
+              <EmptyState
+                variant="dashed"
+                className={styles.CatalogEmptyState}
+                icon={
+                  novelsNeedsAuthPluginId ? (
                     <ShieldAlertIcon size={26} />
                   ) : (
                     <AlertCircleIcon size={26} />
-                  )}
-                </div>
-                <h3 className={styles.EmptyTitle}>
-                  {novelsNeedsAuthPluginId
+                  )
+                }
+                title={
+                  novelsNeedsAuthPluginId
                     ? "Browser verification required"
-                    : "Could not load novels"}
-                </h3>
-                <p className={styles.EmptyDescription}>{novelsError}</p>
+                    : "Could not load novels"
+                }
+                description={novelsError}
+                actions={
+                  <>
+                    {novelsNeedsAuthPluginId && (
+                      <Button
+                        variant="primary"
+                        disabled={isAuthenticating}
+                        onClick={() =>
+                          void handleAuthenticatePlugin(novelsNeedsAuthPluginId, () =>
+                            void fetchNovels()
+                          )
+                        }
+                      >
+                        {isAuthenticating ? (
+                          <>
+                            <LoaderCircleIcon size={14} className="theia-spin" />
+                            <span>Waiting for browser…</span>
+                          </>
+                        ) : (
+                          <>
+                            <ShieldAlertIcon size={14} />
+                            <span>Open Browser to Verify</span>
+                          </>
+                        )}
+                      </Button>
+                    )}
+                    <Button
+                      variant={novelsNeedsAuthPluginId ? "secondary" : "primary"}
+                      onClick={() => void fetchNovels()}
+                      disabled={isAuthenticating}
+                    >
+                      <RefreshCwIcon size={14} />
+                      <span>Retry</span>
+                    </Button>
+                    {novelsNeedsAuthPluginId && onOpenOnlineSettings && (
+                      <Button
+                        variant="secondary"
+                        onClick={onOpenOnlineSettings}
+                        disabled={isAuthenticating}
+                      >
+                        <SettingsIcon size={14} />
+                        <span>Browser Settings</span>
+                      </Button>
+                    )}
+                  </>
+                }
+              >
                 {novelsAuthHint && !novelsNeedsAuthPluginId && (
                   <p className={styles.EmptyDescription}>{novelsAuthHint}</p>
                 )}
                 {authStatusError && <p className={styles.InlineError}>{authStatusError}</p>}
-                <div className={styles.GateActions}>
-                  {novelsNeedsAuthPluginId && (
-                    <button
-                      type="button"
-                      className={styles.EmptyResetBtn}
-                      disabled={isAuthenticating}
-                      onClick={() =>
-                        void handleAuthenticatePlugin(novelsNeedsAuthPluginId, () =>
-                          void fetchNovels()
-                        )
-                      }
-                    >
-                      {isAuthenticating ? (
-                        <>
-                          <LoaderCircleIcon size={14} className={styles.SpinIcon} />
-                          <span>Waiting for browser…</span>
-                        </>
-                      ) : (
-                        <>
-                          <ShieldAlertIcon size={14} />
-                          <span>Open Browser to Verify</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={
-                      novelsNeedsAuthPluginId ? styles.SecondaryBtn : styles.EmptyResetBtn
-                    }
-                    onClick={() => void fetchNovels()}
-                    disabled={isAuthenticating}
-                  >
-                    <RefreshCwIcon size={14} />
-                    <span>Retry</span>
-                  </button>
-                  {novelsNeedsAuthPluginId && onOpenOnlineSettings && (
-                    <button
-                      type="button"
-                      className={styles.SecondaryBtn}
-                      onClick={onOpenOnlineSettings}
-                      disabled={isAuthenticating}
-                    >
-                      <SettingsIcon size={14} />
-                      <span>Browser Settings</span>
-                    </button>
-                  )}
-                </div>
-              </div>
+              </EmptyState>
             ) : novels.length > 0 ? (
               <div className={styles.ResultsGrid}>
                 {novels.map((novel) => {
@@ -1057,28 +1241,279 @@ export function BrowseOnline({
                 })}
               </div>
             ) : (
-              <div className={styles.EmptyContainer}>
-                <div className={styles.EmptyIconWrapper}>
-                  <SearchIcon size={26} />
-                </div>
-                <h3 className={styles.EmptyTitle}>
-                  {mode === "search" && !submittedQuery
-                    ? "Search LNReader Sources"
-                    : "No novels found"}
-                </h3>
-                <p className={styles.EmptyDescription}>
-                  {mode === "search" && !submittedQuery
+              <EmptyState
+                variant="dashed"
+                className={styles.CatalogEmptyState}
+                icon={<SearchIcon size={26} />}
+                title={
+                  mode === "search" && !submittedQuery
+                    ? `Search ${activePlugin?.name ?? "Source"}`
+                    : "No novels found"
+                }
+                description={
+                  mode === "search" && !submittedQuery
                     ? "Type a title or keyword above and press Search."
-                    : "No titles returned for this page or query. Try another source, mode, or search term."}
-                </p>
-              </div>
+                    : "No titles returned for this page or query. Try another source, mode, or search term."
+                }
+              />
             )}
           </div>
         </section>
       </div>
 
+      {/* ── Open Novel by URL Dialog ── */}
+      <Modal
+        size="sm"
+        open={isUrlDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) setIsUrlDialogOpen(false);
+        }}
+        title="Open Novel by URL"
+        closeLabel="Close open URL dialog"
+        closeDisabled={isResolvingUrl}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleResolveNovelUrl();
+        }}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={isResolvingUrl}
+              onClick={() => setIsUrlDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={isResolvingUrl || !novelUrlInput.trim()}
+            >
+              {isResolvingUrl ? (
+                <>
+                  <LoaderCircleIcon size={14} className="theia-spin" />
+                  <span>Resolving…</span>
+                </>
+              ) : (
+                <>
+                  <Link2Icon size={14} />
+                  <span>Fetch Novel</span>
+                </>
+              )}
+            </Button>
+          </>
+        }
+      >
+        <p className={styles.EmptyDescription} style={{ marginBottom: 0 }}>
+          Paste a web novel link from any supported source plugin to inspect its chapters or add it
+          to your shelf.
+        </p>
+        <input
+          type="url"
+          autoFocus
+          className={styles.UrlModalInput}
+          placeholder="https://www.royalroad.com/fiction/…"
+          value={novelUrlInput}
+          disabled={isResolvingUrl}
+          onChange={(e) => {
+            setNovelUrlInput(e.target.value);
+            if (urlResolveError) setUrlResolveError("");
+          }}
+        />
+        {urlResolveError && <p className={styles.InlineError}>{urlResolveError}</p>}
+        {urlNeedsAuthPluginId && (
+          <div>
+            <Button
+              variant="secondary"
+              disabled={isAuthenticating || isResolvingUrl}
+              onClick={() =>
+                void handleAuthenticatePlugin(urlNeedsAuthPluginId, () =>
+                  void handleResolveNovelUrl(),
+                )
+              }
+            >
+              <ShieldAlertIcon size={13} />
+              <span>{isAuthenticating ? "Waiting for browser…" : "Verify in Browser"}</span>
+            </Button>
+          </div>
+        )}
+      </Modal>
+
+      {/* ── Source Browse Filters Dialog ── */}
+      <Modal
+        size="md"
+        open={isFiltersOpen}
+        onOpenChange={setIsFiltersOpen}
+        title={activePlugin ? `${activePlugin.name} Filters` : "Source Filters"}
+        closeLabel="Close filters dialog"
+        footerStart={
+          <Button variant="secondary" onClick={handleResetFilters}>
+            <RotateCcwIcon size={13} />
+            <span>Reset</span>
+          </Button>
+        }
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setIsFiltersOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={handleApplyFilters}>
+              <CheckIcon size={14} />
+              <span>Apply Filters</span>
+            </Button>
+          </>
+        }
+      >
+        {pluginFilters.map((f) => {
+          const current = filterDraft[f.key];
+          const options = f.options ?? [];
+
+          if (f.type === "Switch") {
+            const checked = Boolean(current);
+            return (
+              <div key={f.key} className={styles.FilterSwitchRow}>
+                <span className={styles.FilterLabel}>{f.label}</span>
+                <ToggleSwitch
+                  size="sm"
+                  checked={checked}
+                  onCheckedChange={(next) =>
+                    setFilterDraft((prev) => ({ ...prev, [f.key]: next }))
+                  }
+                  ariaLabel={f.label}
+                />
+              </div>
+            );
+          }
+
+          if (f.type === "Text") {
+            return (
+              <div key={f.key} className={styles.FilterField}>
+                <label className={styles.FilterLabel}>{f.label}</label>
+                <input
+                  type="text"
+                  className={styles.FilterInput}
+                  value={typeof current === "string" ? current : ""}
+                  onChange={(e) =>
+                    setFilterDraft((prev) => ({ ...prev, [f.key]: e.target.value }))
+                  }
+                />
+              </div>
+            );
+          }
+
+          if (f.type === "Picker") {
+            return (
+              <div key={f.key} className={styles.FilterField}>
+                <label className={styles.FilterLabel}>{f.label}</label>
+                <select
+                  className={styles.FilterSelect}
+                  value={typeof current === "string" ? current : ""}
+                  onChange={(e) =>
+                    setFilterDraft((prev) => ({ ...prev, [f.key]: e.target.value }))
+                  }
+                >
+                  {options.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
+          }
+
+          if (f.type === "Checkbox") {
+            const selected = Array.isArray(current) ? current : [];
+            return (
+              <div key={f.key} className={styles.FilterField}>
+                <span className={styles.FilterLabel}>{f.label}</span>
+                <div className={styles.FilterChipGrid}>
+                  {options.map((opt) => {
+                    const active = selected.includes(opt.value);
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`${styles.FilterChip} ${
+                          active ? styles.FilterChipIncluded : ""
+                        }`}
+                        onClick={() => {
+                          const next = active
+                            ? selected.filter((v) => v !== opt.value)
+                            : [...selected, opt.value];
+                          setFilterDraft((prev) => ({ ...prev, [f.key]: next }));
+                        }}
+                      >
+                        {active && <CheckIcon size={11} />}
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          }
+
+          if (f.type === "XCheckbox") {
+            const xState =
+              typeof current === "object" && current !== null && !Array.isArray(current)
+                ? current
+                : { include: [], exclude: [] };
+            return (
+              <div key={f.key} className={styles.FilterField}>
+                <div className={styles.FilterLabelRow}>
+                  <span className={styles.FilterLabel}>{f.label}</span>
+                  <span className={styles.FilterHint}>
+                    Click once to include, twice to exclude
+                  </span>
+                </div>
+                <div className={styles.FilterChipGrid}>
+                  {options.map((opt) => {
+                    const isInc = xState.include.includes(opt.value);
+                    const isExc = xState.exclude.includes(opt.value);
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`${styles.FilterChip} ${
+                          isInc
+                            ? styles.FilterChipIncluded
+                            : isExc
+                              ? styles.FilterChipExcluded
+                              : ""
+                        }`}
+                        onClick={() => {
+                          let nextInc = xState.include.filter((v) => v !== opt.value);
+                          let nextExc = xState.exclude.filter((v) => v !== opt.value);
+                          if (!isInc && !isExc) {
+                            nextInc = [...nextInc, opt.value];
+                          } else if (isInc) {
+                            nextExc = [...nextExc, opt.value];
+                          }
+                          setFilterDraft((prev) => ({
+                            ...prev,
+                            [f.key]: { include: nextInc, exclude: nextExc },
+                          }));
+                        }}
+                      >
+                        {isInc && <PlusIcon size={11} />}
+                        {isExc && <MinusIcon size={11} />}
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          }
+
+          return null;
+        })}
+      </Modal>
+
       {/* ── Novel Detail Modal ── */}
-      <Dialog.Root
+      <Modal
+        size="lg"
         open={Boolean(selectedNovel)}
         onOpenChange={(open) => {
           if (!open) {
@@ -1088,235 +1523,225 @@ export function BrowseOnline({
             setDetailError("");
           }
         }}
-      >
-        <Dialog.Portal>
-          <Dialog.Backdrop className={styles.DetailBackdrop} />
-          <Dialog.Popup className={styles.DetailPopup}>
-            <div className={styles.DetailHeader}>
-              <Dialog.Title className={styles.DetailDialogTitle}>
-                {novelDetail?.name || selectedNovel?.name || "Novel Details"}
-              </Dialog.Title>
-              <Dialog.Close className={styles.DetailCloseBtn} aria-label="Close novel details">
-                <XIcon size={16} />
-              </Dialog.Close>
-            </div>
-
-            <div className={styles.DetailBody}>
-              {isLoadingDetail ? (
-                <div className={styles.StateCenter}>
-                  <LoaderCircleIcon size={24} className={styles.SpinIcon} />
-                  <p className={styles.EmptyDescription}>Fetching novel info &amp; chapters…</p>
-                </div>
-              ) : detailError ? (
-                <div className={styles.DetailErrorBox}>
-                  <AlertCircleIcon size={18} />
-                  <div className={styles.DetailErrorBody}>
-                    <p className={styles.DetailErrorTitle}>
-                      {detailNeedsAuthPluginId
-                        ? "Browser verification required"
-                        : "Failed to load novel details"}
-                    </p>
-                    <p className={styles.EmptyDescription}>{detailError}</p>
-                    {authStatusError && <p className={styles.InlineError}>{authStatusError}</p>}
-                  </div>
-                  <div className={styles.DetailErrorActions}>
-                    {detailNeedsAuthPluginId && selectedNovel && (
-                      <button
-                        type="button"
-                        className={styles.EmptyResetBtn}
-                        disabled={isAuthenticating}
-                        onClick={() =>
-                          void handleAuthenticatePlugin(detailNeedsAuthPluginId, () =>
-                            void handleOpenNovelDetail(selectedNovel)
-                          )
-                        }
-                      >
-                        {isAuthenticating ? (
-                          <>
-                            <LoaderCircleIcon size={14} className={styles.SpinIcon} />
-                            <span>Waiting…</span>
-                          </>
-                        ) : (
-                          <>
-                            <ShieldAlertIcon size={14} />
-                            <span>Verify in Browser</span>
-                          </>
-                        )}
-                      </button>
-                    )}
-                    {selectedNovel && (
-                      <button
-                        type="button"
-                        className={styles.SecondaryBtn}
-                        onClick={() => void handleOpenNovelDetail(selectedNovel)}
-                        disabled={isAuthenticating}
-                      >
-                        Retry
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ) : novelDetail ? (
+        title={novelDetail?.name || selectedNovel?.name || "Novel Details"}
+        closeLabel="Close novel details"
+        footerStart={
+          <span className={styles.DetailShelfNote}>
+            {activeShelf
+              ? `Target shelf: "${activeShelf.name}" • Saves cover & chapter playlist`
+              : "Will add to default shelf • Saves cover & chapter playlist"}
+          </span>
+        }
+        footer={
+          <>
+            {onOpenChapter && (novelDetail?.chapters?.length ?? 0) > 0 && (
+              <Button
+                variant="secondary"
+                disabled={!selectedNovel || isLoadingDetail || isImportingDetail}
+                onClick={() => {
+                  const first = novelDetail?.chapters?.[0];
+                  if (first) void handleOpenChapterFromDetail(first.path);
+                }}
+              >
+                <BookOpenIcon size={14} />
+                <span>Read First Chapter</span>
+              </Button>
+            )}
+            <Button
+              variant={isDetailAdded ? "success" : "primary"}
+              onClick={() => void handleAddNovelToShelf()}
+              disabled={!selectedNovel || isLoadingDetail || isDetailAdded || isImportingDetail}
+            >
+              {isImportingDetail ? (
                 <>
-                  <div className={styles.DetailHero}>
-                    <div className={styles.DetailCoverBox}>
-                      <CoverVisual
-                        src={novelDetail.cover || selectedNovel?.cover}
-                        referer={novelDetail.url || pluginMap.get(novelDetail.pluginId)?.url}
-                        title={novelDetail.name}
-                        subtitle={novelDetail.author}
-                        fallbackBg={coverBgFromKey(selectedDetailKey)}
-                      />
-                    </div>
-                    <div className={styles.DetailInfo}>
-                      <div className={styles.DetailBadges}>
-                        <span className={styles.SourceTag}>
-                          {novelDetail.pluginName || novelDetail.pluginId}
-                        </span>
-                        {novelDetail.status && (
-                          <span className={styles.MetaBadge}>{novelDetail.status}</span>
-                        )}
-                        {novelDetail.rating > 0 && (
-                          <span className={styles.MetaBadge}>
-                            <StarIcon size={11} />
-                            <span>{novelDetail.rating}</span>
-                          </span>
-                        )}
-                      </div>
-                      <h2 className={styles.DetailTitle}>{novelDetail.name}</h2>
-                      <p className={styles.DetailAuthor}>
-                        {[novelDetail.author, novelDetail.artist]
-                          .filter(Boolean)
-                          .join(" • ") || "Unknown author"}
-                      </p>
-
-                      {parseGenres(novelDetail.genres).length > 0 && (
-                        <div className={styles.GenreChips}>
-                          {parseGenres(novelDetail.genres).map((g) => (
-                            <span key={g} className={styles.GenrePill}>
-                              {g}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {novelDetail.summary && (
-                        <p className={styles.DetailSummary}>{novelDetail.summary}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className={styles.ChaptersSection}>
-                    <div className={styles.ChaptersHeader}>
-                      <h3 className={styles.ChaptersHeading}>
-                        <BookOpenIcon size={14} />
-                        <span>Chapters ({novelDetail.chapterCount})</span>
-                      </h3>
-                      {(novelDetail.chapters?.length ?? 0) > 0 && (
-                        <input
-                          type="search"
-                          className={styles.ChapterFilterInput}
-                          placeholder="Filter chapters…"
-                          value={chapterFilter}
-                          onChange={(e) => setChapterFilter(e.target.value)}
-                        />
-                      )}
-                    </div>
-
-                    <div className={styles.ChaptersList}>
-                      {filteredChapters.length === 0 ? (
-                        <p className={styles.ChaptersEmpty}>
-                          {novelDetail.chapterCount === 0
-                            ? "No chapters listed."
-                            : "No chapters match your filter."}
-                        </p>
-                      ) : (
-                        filteredChapters.map((ch, idx) => {
-                          const isOpeningThis = openingChapterPath === ch.path;
-                          return (
-                            <button
-                              key={`${ch.path}-${idx}`}
-                              type="button"
-                              className={styles.ChapterRowBtn}
-                              disabled={isImportingDetail || !onOpenChapter}
-                              onClick={() => void handleOpenChapterFromDetail(ch.path)}
-                              title={`Open "${ch.name}" in reader`}
-                            >
-                              <span className={styles.ChapterName}>{ch.name}</span>
-                              <span className={styles.ChapterRowRight}>
-                                {ch.releaseTime && (
-                                  <span className={styles.ChapterDate}>{ch.releaseTime}</span>
-                                )}
-                                {isOpeningThis ? (
-                                  <LoaderCircleIcon size={13} className={styles.SpinIcon} />
-                                ) : (
-                                  onOpenChapter && (
-                                    <span className={styles.ChapterOpenHint}>Read</span>
-                                  )
-                                )}
-                              </span>
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
+                  <LoaderCircleIcon size={14} className="theia-spin" />
+                  <span>Saving…</span>
                 </>
-              ) : null}
+              ) : isDetailAdded ? (
+                <>
+                  <CheckIcon size={14} />
+                  <span>Added to Shelf</span>
+                </>
+              ) : (
+                <>
+                  <PlusIcon size={14} />
+                  <span>Add to Shelf</span>
+                </>
+              )}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                detailSeqRef.current += 1;
+                setSelectedNovel(null);
+                setNovelDetail(null);
+                setDetailError("");
+              }}
+            >
+              Close
+            </Button>
+          </>
+        }
+      >
+        {isLoadingDetail ? (
+          <div className={styles.StateCenter}>
+            <LoaderCircleIcon size={24} className="theia-spin" />
+            <p className={styles.EmptyDescription}>Fetching novel info &amp; chapters…</p>
+          </div>
+        ) : detailError ? (
+          <div className={styles.DetailErrorBox}>
+            <AlertCircleIcon size={18} />
+            <div className={styles.DetailErrorBody}>
+              <p className={styles.DetailErrorTitle}>
+                {detailNeedsAuthPluginId
+                  ? "Browser verification required"
+                  : "Failed to load novel details"}
+              </p>
+              <p className={styles.EmptyDescription}>{detailError}</p>
+              {authStatusError && <p className={styles.InlineError}>{authStatusError}</p>}
             </div>
-
-            <div className={styles.DetailFooter}>
-              <span className={styles.DetailShelfNote}>
-                {activeShelf
-                  ? `Target shelf: "${activeShelf.name}" • Saves cover & chapter playlist`
-                  : "Will add to default shelf • Saves cover & chapter playlist"}
-              </span>
-              <div className={styles.DetailFooterActions}>
-                {onOpenChapter && (novelDetail?.chapters?.length ?? 0) > 0 && (
-                  <button
-                    type="button"
-                    className={styles.SecondaryBtn}
-                    disabled={!selectedNovel || isLoadingDetail || isImportingDetail}
-                    onClick={() => {
-                      const first = novelDetail?.chapters?.[0];
-                      if (first) void handleOpenChapterFromDetail(first.path);
-                    }}
-                  >
-                    <BookOpenIcon size={14} />
-                    <span>Read First Chapter</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={`${styles.DetailImportBtn} ${
-                    isDetailAdded ? styles.ImportBtnSuccess : ""
-                  }`}
-                  onClick={() => void handleAddNovelToShelf()}
-                  disabled={!selectedNovel || isLoadingDetail || isDetailAdded || isImportingDetail}
+            <div className={styles.DetailErrorActions}>
+              {detailNeedsAuthPluginId && selectedNovel && (
+                <Button
+                  variant="primary"
+                  disabled={isAuthenticating}
+                  onClick={() =>
+                    void handleAuthenticatePlugin(detailNeedsAuthPluginId, () =>
+                      void handleOpenNovelDetail(selectedNovel)
+                    )
+                  }
                 >
-                  {isImportingDetail ? (
+                  {isAuthenticating ? (
                     <>
-                      <LoaderCircleIcon size={14} className={styles.SpinIcon} />
-                      <span>Saving…</span>
-                    </>
-                  ) : isDetailAdded ? (
-                    <>
-                      <CheckIcon size={14} />
-                      <span>Added to Shelf</span>
+                      <LoaderCircleIcon size={14} className="theia-spin" />
+                      <span>Waiting…</span>
                     </>
                   ) : (
                     <>
-                      <PlusIcon size={14} />
-                      <span>Add to Shelf</span>
+                      <ShieldAlertIcon size={14} />
+                      <span>Verify in Browser</span>
                     </>
                   )}
-                </button>
-                <Dialog.Close className={styles.SecondaryBtn}>Close</Dialog.Close>
+                </Button>
+              )}
+              {selectedNovel && (
+                <Button
+                  variant="secondary"
+                  onClick={() => void handleOpenNovelDetail(selectedNovel)}
+                  disabled={isAuthenticating}
+                >
+                  Retry
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : novelDetail ? (
+          <>
+            <div className={styles.DetailHero}>
+              <div className={styles.DetailCoverBox}>
+                <CoverVisual
+                  src={novelDetail.cover || selectedNovel?.cover}
+                  referer={novelDetail.url || pluginMap.get(novelDetail.pluginId)?.url}
+                  title={novelDetail.name}
+                  subtitle={novelDetail.author}
+                  fallbackBg={coverBgFromKey(selectedDetailKey)}
+                />
+              </div>
+              <div className={styles.DetailInfo}>
+                <div className={styles.DetailBadges}>
+                  <span className={styles.SourceTag}>
+                    {novelDetail.pluginName || novelDetail.pluginId}
+                  </span>
+                  {novelDetail.status && (
+                    <span className={styles.MetaBadge}>{novelDetail.status}</span>
+                  )}
+                  {novelDetail.rating > 0 && (
+                    <span className={styles.MetaBadge}>
+                      <StarIcon size={11} />
+                      <span>{novelDetail.rating}</span>
+                    </span>
+                  )}
+                </div>
+                <h2 className={styles.DetailTitle}>{novelDetail.name}</h2>
+                <p className={styles.DetailAuthor}>
+                  {[novelDetail.author, novelDetail.artist].filter(Boolean).join(" • ") ||
+                    "Unknown author"}
+                </p>
+
+                {parseGenres(novelDetail.genres).length > 0 && (
+                  <div className={styles.GenreChips}>
+                    {parseGenres(novelDetail.genres).map((g) => (
+                      <span key={g} className={styles.GenrePill}>
+                        {g}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {novelDetail.summary && (
+                  <p className={styles.DetailSummary}>{novelDetail.summary}</p>
+                )}
               </div>
             </div>
-          </Dialog.Popup>
-        </Dialog.Portal>
-      </Dialog.Root>
+
+            <div className={styles.ChaptersSection}>
+              <div className={styles.ChaptersHeader}>
+                <h3 className={styles.ChaptersHeading}>
+                  <BookOpenIcon size={14} />
+                  <span>Chapters ({novelDetail.chapterCount})</span>
+                </h3>
+                {(novelDetail.chapters?.length ?? 0) > 0 && (
+                  <input
+                    type="search"
+                    className={styles.ChapterFilterInput}
+                    placeholder="Filter chapters…"
+                    value={chapterFilter}
+                    onChange={(e) => setChapterFilter(e.target.value)}
+                  />
+                )}
+              </div>
+
+              <div className={styles.ChaptersList}>
+                {filteredChapters.length === 0 ? (
+                  <p className={styles.ChaptersEmpty}>
+                    {novelDetail.chapterCount === 0
+                      ? "No chapters listed."
+                      : "No chapters match your filter."}
+                  </p>
+                ) : (
+                  filteredChapters.map((ch, idx) => {
+                    const isOpeningThis = openingChapterPath === ch.path;
+                    return (
+                      <button
+                        key={`${ch.path}-${idx}`}
+                        type="button"
+                        className={styles.ChapterRowBtn}
+                        disabled={isImportingDetail || !onOpenChapter}
+                        onClick={() => void handleOpenChapterFromDetail(ch.path)}
+                        title={`Open "${ch.name}" in reader`}
+                      >
+                        <span className={styles.ChapterName}>{ch.name}</span>
+                        <span className={styles.ChapterRowRight}>
+                          {ch.releaseTime && (
+                            <span className={styles.ChapterDate}>{ch.releaseTime}</span>
+                          )}
+                          {isOpeningThis ? (
+                            <LoaderCircleIcon size={13} className="theia-spin" />
+                          ) : (
+                            onOpenChapter && (
+                              <span className={styles.ChapterOpenHint}>Read</span>
+                            )
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </>
+        ) : null}
+      </Modal>
     </main>
   );
 }

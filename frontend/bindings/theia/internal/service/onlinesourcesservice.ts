@@ -16,6 +16,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * AddOnlinePluginRepo adds a custom plugins.min.json repository URL and returns the updated list.
+ */
+export function AddOnlinePluginRepo(repoURL: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2773860947, repoURL);
+}
+
+/**
  * AuthenticateOnlinePlugin launches `lnreader auth <pluginID>` so the user can complete
  * verification or sign in directly inside a visible browser window and persist cookies.
  */
@@ -24,10 +31,18 @@ export function AuthenticateOnlinePlugin(pluginID: string): $CancellablePromise<
 }
 
 /**
- * BrowseOnlinePlugin fetches popular or latest novels for a plugin.
+ * BrowseOnlinePlugin fetches popular or latest novels for a plugin, applying optional plugin filters in popular mode.
  */
-export function BrowseOnlinePlugin(pluginID: string, latest: boolean, page: number): $CancellablePromise<$models.OnlineBrowseResult> {
-    return $Call.ByID(1119827058, pluginID, latest, page);
+export function BrowseOnlinePlugin(pluginID: string, latest: boolean, page: number, filters: $models.OnlineFilterInput[] | null): $CancellablePromise<$models.OnlineBrowseResult> {
+    return $Call.ByID(1119827058, pluginID, latest, page, filters);
+}
+
+/**
+ * CacheOnlineChaptersBatch fetches uncached chapters in chapterPaths using `@lnreader/cli read --from ... --to ...`
+ * and stores them into local per-chapter JSON cache files, updating playlist.json.
+ */
+export function CacheOnlineChaptersBatch(bookID: string, chapterPaths: string[] | null): $CancellablePromise<$models.BatchCacheChaptersResult> {
+    return $Call.ByID(1469471845, bookID, chapterPaths);
 }
 
 /**
@@ -118,6 +133,13 @@ export function GetOnlineNovelPlaylist(bookID: string): $CancellablePromise<$mod
 }
 
 /**
+ * GetOnlinePluginFilters returns the browse filter schema declared by a source plugin.
+ */
+export function GetOnlinePluginFilters(pluginID: string): $CancellablePromise<$models.OnlinePluginFilter[] | null> {
+    return $Call.ByID(1024765499, pluginID);
+}
+
+/**
  * GetPinnedPlugins returns the list of pinned online source plugin IDs from SQLite.
  */
 export function GetPinnedPlugins(): $CancellablePromise<string[] | null> {
@@ -147,6 +169,13 @@ export function InstallLNReaderCLI(): $CancellablePromise<$models.LNReaderCLIChe
 }
 
 /**
+ * ListOnlinePluginRepos lists configured LNReader plugin repository URLs.
+ */
+export function ListOnlinePluginRepos(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2892275409);
+}
+
+/**
  * ListOnlinePlugins lists available LNReader plugins via `@lnreader/cli plugins list --json`.
  */
 export function ListOnlinePlugins(refresh: boolean): $CancellablePromise<$models.OnlinePlugin[] | null> {
@@ -171,10 +200,24 @@ export function RefreshOnlineNovelPlaylist(bookID: string): $CancellablePromise<
 }
 
 /**
- * SearchOnlinePlugins searches one plugin (when pluginID is set) or across plugins (optionally filtered by lang).
+ * RemoveOnlinePluginRepo removes a configured repository URL and returns the updated list.
  */
-export function SearchOnlinePlugins(query: string, pluginID: string, lang: string, page: number, limit: number): $CancellablePromise<$models.OnlinePluginSearchResult[] | null> {
-    return $Call.ByID(2278760985, query, pluginID, lang, page, limit);
+export function RemoveOnlinePluginRepo(repoURL: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(3437439888, repoURL);
+}
+
+/**
+ * ResolveOnlineNovelURL resolves a full web novel URL against configured plugins and returns novel details.
+ */
+export function ResolveOnlineNovelURL(rawURL: string, includeChapters: boolean): $CancellablePromise<$models.OnlineNovelDetail> {
+    return $Call.ByID(1802043396, rawURL, includeChapters);
+}
+
+/**
+ * SearchOnlinePlugins searches novels within a single source plugin.
+ */
+export function SearchOnlinePlugins(query: string, pluginID: string, page: number, limit: number): $CancellablePromise<$models.OnlinePluginSearchResult[] | null> {
+    return $Call.ByID(2278760985, query, pluginID, page, limit);
 }
 
 /**

@@ -426,3 +426,101 @@ func TestOnlineChapterFetchRefetchStubbedAndClear(t *testing.T) {
 		t.Fatalf("expected Stubbed=true and Cached=true (old cache kept), got %+v", missingRes)
 	}
 }
+
+func TestCacheOnlineChaptersBatch(t *testing.T) {
+	bookshelf, svc, _ := setupOnlineNovelTestEnv(t)
+
+	shelf, err := bookshelf.CreateBookshelf("Offline Shelf")
+	if err != nil {
+		t.Fatalf("CreateBookshelf failed: %v", err)
+	}
+
+	book, err := svc.ImportOnlineNovel(ImportOnlineNovelRequest{
+		ShelfID:   shelf.ID,
+		PluginID:  "royalroad",
+		NovelPath: "fiction/21220",
+		Title:     "Mother of Learning",
+		Author:    "nobody103",
+		Chapters: []OnlineChapter{
+			{Name: "Ch 1", Path: "ch/1", ChapterNumber: 1},
+			{Name: "Ch 2", Path: "ch/2", ChapterNumber: 2},
+			{Name: "Ch 3", Path: "ch/3", ChapterNumber: 3},
+			{Name: "Ch 4", Path: "ch/4", ChapterNumber: 4},
+		},
+	})
+	if err != nil {
+		t.Fatalf("ImportOnlineNovel failed: %v", err)
+	}
+
+	// 1. Batch cache Ch 1..3 where Ch 3 fails with CHAPTER_NOT_FOUND (CLI exits with code 2 and prints JSON)
+	var capturedArgs []string
+	svc.runCLI = func(_ context.Context, _ string, _ string, args ...string) ([]byte, []byte, error) {
+		capturedArgs = args
+		payload := map[string]any{
+			"totalChapters": 4,
+			"format":        "html",
+			"chapters": []map[string]any{
+				{"index": 1, "name": "Ch 1", "path": "ch/1", "cached": false, "content": "<p>Body 1</p>"},
+				{"index": 2, "name": "Ch 2", "path": "ch/2", "cached": false, "content": "<p>Body 2</p>"},
+				{"index": 3, "name": "Ch 3", "path": "ch/3", "error": map[string]any{"code": "CHAPTER_NOT_FOUND", "message": "Removed"}},
+			},
+		}
+		raw, _ := json.Marshal(payload)
+		return raw, nil, errors.New("exit status 2")
+	}
+
+	res, err := svc.CacheOnlineChaptersBatch(book.ID, []string{"ch/1", "ch/2", "ch/3"})
+	if err != nil {
+		t.Fatalf("CacheOnlineChaptersBatch failed: %v", err)
+	}
+	if res.CachedCount != 2 || res.FailedCount != 1 || res.SkippedCount != 0 {
+		t.Fatalf("unexpected batch counts: %+v", res)
+	}
+	if res.Playlist.CachedCount != 2 || res.Playlist.StubbedCount != 1 || !res.Playlist.Chapters[2].Stubbed {
+		t.Fatalf("unexpected playlist state after partial batch: %+v", res.Playlist)
+	}
+	hasFrom := false
+	hasTo := false
+	for i := 0; i < len(capturedArgs)-1; i++ {
+		if capturedArgs[i] == "--from" && capturedArgs[i+1] == "path:ch/1" {
+			hasFrom = true
+		}
+		if capturedArgs[i] == "--to" && capturedArgs[i+1] == "path:ch/3" {
+			hasTo = true
+		}
+	}
+	if !hasFrom || !hasTo {
+		t.Fatalf("expected --from path:ch/1 and --to path:ch/3 in %v", capturedArgs)
+	}
+
+	// 2. Re-running with Ch 1 (cached), Ch 3 (stubbed), and Ch 4 (uncached) should skip Ch 1 & 3 and only fetch Ch 4
+	calls := 0
+	svc.runCLI = func(_ context.Context, _ string, _ string, args ...string) ([]byte, []byte, error) {
+		calls++
+		capturedArgs = args
+		return []byte(`{"chapters":[{"index":4,"name":"Ch 4","path":"ch/4","cached":false,"content":"<p>Body 4</p>"}]}`), nil, nil
+	}
+	res2, err := svc.CacheOnlineChaptersBatch(book.ID, []string{"ch/1", "ch/3", "ch/4"})
+	if err != nil {
+		t.Fatalf("second CacheOnlineChaptersBatch failed: %v", err)
+	}
+	if calls != 1 || res2.SkippedCount != 2 || res2.CachedCount != 1 || res2.Playlist.CachedCount != 3 {
+		t.Fatalf("unexpected second batch result: calls=%d res=%+v", calls, res2)
+	}
+
+	// 3. NEEDS_AUTH from CLI stops batch and returns structured ErrorCode
+	svc.runCLI = func(_ context.Context, _ string, _ string, _ ...string) ([]byte, []byte, error) {
+		return []byte(`{"error":{"code":"NEEDS_AUTH","message":"Cloudflare check"}}`), nil, errors.New("exit status 1")
+	}
+	// Reset Ch 4 cache so it attempts a fetch
+	ch4Abs, _ := resolveWithinDir(filepath.Dir(book.ResourceLink), res2.Playlist.Chapters[3].File)
+	_ = os.Remove(ch4Abs)
+
+	resAuth, err := svc.CacheOnlineChaptersBatch(book.ID, []string{"ch/4"})
+	if err != nil {
+		t.Fatalf("expected structured NEEDS_AUTH without Go error, got %v", err)
+	}
+	if resAuth.ErrorCode != "NEEDS_AUTH" {
+		t.Fatalf("expected NEEDS_AUTH errorCode, got %+v", resAuth)
+	}
+}

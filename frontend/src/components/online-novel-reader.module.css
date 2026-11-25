@@ -1,325 +1,6 @@
 /* ========================================================================= */
-/* Online Novel Reader Styles - Matches EpubReader / Folio Design System     */
+/* Online Novel Reader Specific Styles (Shell & Themes live in ReaderShell)  */
 /* ========================================================================= */
-
-.ReaderRoot {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background-color: var(--reader-stage-bg, #eceef2);
-  color: var(--reader-text, #191c1f);
-  font-family: "Hanken Grotesk", sans-serif;
-}
-
-/* ── Themes ── */
-.ThemeParchment {
-  --reader-stage-bg: #ede8dd;
-  --reader-paper-bg: #fbf8f1;
-  --reader-paper-border: #e2ddd2;
-  --reader-text: #24272a;
-  --reader-chrome-bg: #f8f6f0;
-  --reader-chrome-border: rgba(134, 115, 109, 0.25);
-  --reader-primary: #8c4a32;
-  --reader-primary-container: #ffdbcf;
-  --reader-surface-low: #f2ede4;
-  --reader-surface-card: #ffffff;
-  --reader-muted: #6f6960;
-}
-
-.ThemeCrisp {
-  --reader-stage-bg: #f0f2f5;
-  --reader-paper-bg: #ffffff;
-  --reader-paper-border: #e1e4e8;
-  --reader-text: #191c1f;
-  --reader-chrome-bg: #f8f9fd;
-  --reader-chrome-border: rgba(134, 115, 109, 0.2);
-  --reader-primary: #6f331d;
-  --reader-primary-container: #ffdbcf;
-  --reader-surface-low: #eceef2;
-  --reader-surface-card: #ffffff;
-  --reader-muted: #63686f;
-}
-
-.ThemeSepia {
-  --reader-stage-bg: #e6dcbe;
-  --reader-paper-bg: #f4ebd9;
-  --reader-paper-border: #dcd0b7;
-  --reader-text: #382e2b;
-  --reader-chrome-bg: #ebe0ca;
-  --reader-chrome-border: rgba(90, 64, 0, 0.2);
-  --reader-primary: #785600;
-  --reader-primary-container: #ffdea4;
-  --reader-surface-low: #dfd4bc;
-  --reader-surface-card: #f9f3e6;
-  --reader-muted: #6e5f4b;
-}
-
-.ThemeNight {
-  --reader-stage-bg: #141517;
-  --reader-paper-bg: #1a1c1e;
-  --reader-paper-border: #2e3134;
-  --reader-text: #dcd7ce;
-  --reader-chrome-bg: #1e2023;
-  --reader-chrome-border: rgba(255, 255, 255, 0.1);
-  --reader-primary: #ffb59c;
-  --reader-primary-container: #8c4a32;
-  --reader-surface-low: #191c1f;
-  --reader-surface-card: #25282c;
-  --reader-muted: #9b958b;
-}
-
-/* ── Header ── */
-.Header {
-  height: 48px;
-  background-color: var(--reader-chrome-bg);
-  border-bottom: 1px solid var(--reader-chrome-border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0 1rem;
-  z-index: 30;
-  flex-shrink: 0;
-  transition: transform 0.2s ease, opacity 0.2s ease;
-}
-
-.HeaderHidden {
-  height: 0;
-  overflow: hidden;
-  border-bottom: none;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.HeaderLeft,
-.HeaderRight {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-}
-
-.HeaderLeft {
-  flex: 1;
-  min-width: 0;
-}
-
-.HeaderRight {
-  flex-shrink: 0;
-}
-
-.Divider {
-  width: 1px;
-  height: 16px;
-  background-color: var(--reader-chrome-border);
-  margin: 0 0.2rem;
-  flex-shrink: 0;
-}
-
-.BookTitleGroup {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.BrandLabel {
-  font-family: "Literata", serif;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--reader-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  flex: 0 1 auto;
-}
-
-.BookTitleText {
-  font-size: 0.84rem;
-  font-weight: 500;
-  color: var(--reader-text);
-  opacity: 0.82;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  flex: 0 1 auto;
-}
-
-.ChapterText {
-  font-size: 0.8rem;
-  color: var(--reader-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  flex: 0 1 auto;
-}
-
-.IconButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  flex-shrink: 0;
-  border-radius: 6px;
-  border: none;
-  background: transparent;
-  color: var(--reader-text);
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.IconButton:hover:not(:disabled) {
-  background-color: rgba(134, 115, 109, 0.15);
-  color: var(--reader-primary);
-}
-
-.IconButton:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.IconButtonActive {
-  background-color: var(--reader-primary-container);
-  color: var(--reader-primary);
-}
-
-/* ── Popover ── */
-.PopoverPositioner {
-  outline: 0;
-  z-index: 60;
-}
-
-.Popover {
-  width: 320px;
-  background-color: var(--reader-surface-card);
-  color: var(--reader-text);
-  border: 1px solid var(--reader-chrome-border);
-  border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
-  padding: 1rem;
-  outline: none;
-  --rac-border: var(--reader-chrome-border);
-  --rac-hover: rgba(134, 115, 109, 0.1);
-  --rac-active-bg: var(--reader-primary-container);
-  --rac-primary: var(--reader-primary);
-  --rac-track-bg: rgba(134, 115, 109, 0.25);
-}
-
-.PopoverTitle {
-  font-size: 0.9rem;
-  font-weight: 600;
-  margin: 0 0 0.75rem 0;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--reader-chrome-border);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-/* ── Body & Sidebar ── */
-.ReaderBody {
-  flex: 1;
-  position: relative;
-  display: flex;
-  overflow: hidden;
-  min-height: 0;
-}
-
-.Sidebar {
-  width: 320px;
-  background-color: var(--reader-surface-low);
-  border-right: 1px solid var(--reader-chrome-border);
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  z-index: 20;
-  min-height: 0;
-  transition: transform 0.2s ease, width 0.2s ease;
-}
-
-.SidebarClosed {
-  transform: translateX(-100%);
-  width: 0;
-  overflow: hidden;
-  border: none;
-}
-
-.SidebarHeader {
-  padding: 0.85rem 1rem;
-  border-bottom: 1px solid var(--reader-chrome-border);
-}
-
-.SidebarBookTitle {
-  font-size: 0.95rem;
-  font-weight: 600;
-  margin: 0;
-  color: var(--reader-text);
-}
-
-.SidebarBookAuthor {
-  font-size: 0.78rem;
-  margin: 0.2rem 0 0;
-  opacity: 0.72;
-}
-
-.SidebarTabsRoot {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-
-.SidebarTabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  border-bottom: 1px solid var(--reader-chrome-border);
-  background-color: var(--reader-chrome-bg);
-  flex-shrink: 0;
-}
-
-.SidebarTabBtn {
-  padding: 0.6rem 0.25rem;
-  font-size: 0.75rem;
-  font-weight: 500;
-  border: none;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--reader-text);
-  opacity: 0.7;
-  cursor: pointer;
-  outline: none;
-}
-
-.SidebarTabBtn:hover {
-  opacity: 1;
-}
-
-.SidebarTabBtn[data-active] {
-  opacity: 1;
-  color: var(--reader-primary);
-  border-bottom-color: var(--reader-primary);
-  font-weight: 600;
-}
-
-.SidebarTabPanel {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  outline: none;
-}
-
-.SidebarTabPanel[hidden] {
-  display: none;
-}
 
 .SidebarToolbar {
   display: flex;
@@ -365,6 +46,172 @@
   color: #ba1a1a;
 }
 
+.PlaylistErrorBar {
+  padding: 0.45rem 0.65rem;
+  font-size: 0.75rem;
+  color: #b42318;
+  border-bottom: 1px solid var(--reader-chrome-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.PlaylistErrorText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.BatchProgressBanner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid var(--reader-chrome-border);
+  background-color: var(--reader-chrome-bg);
+}
+
+.BatchProgressHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.BatchProgressText {
+  font-size: 0.72rem;
+  color: var(--reader-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.BatchProgressActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.BatchTinyBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.16rem 0.42rem;
+  border-radius: 4px;
+  border: 1px solid var(--reader-chrome-border);
+  background-color: var(--reader-surface-card);
+  color: var(--reader-text);
+  font-size: 0.68rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.BatchTinyBtn:hover:not(:disabled) {
+  border-color: var(--reader-primary);
+  color: var(--reader-primary);
+}
+
+.BatchDismissBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--reader-muted);
+  cursor: pointer;
+}
+
+.BatchDismissBtn:hover {
+  color: var(--reader-text);
+  background-color: rgba(134, 115, 109, 0.14);
+}
+
+.BatchProgressTrack {
+  width: 100%;
+  height: 4px;
+  border-radius: 9999px;
+  background-color: rgba(134, 115, 109, 0.2);
+  overflow: hidden;
+}
+
+.BatchProgressFill {
+  height: 100%;
+  background-color: var(--reader-primary);
+  transition: width 0.2s ease;
+}
+
+.BatchPresetGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.BatchPresetBtn {
+  padding: 0.5rem 0.65rem;
+  border-radius: 6px;
+  border: 1px solid var(--reader-chrome-border);
+  background-color: transparent;
+  color: var(--reader-text);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.BatchPresetBtn:hover {
+  border-color: var(--reader-primary);
+}
+
+.BatchPresetBtnActive {
+  border-color: var(--reader-primary);
+  background-color: var(--reader-primary-container);
+  color: var(--reader-primary);
+  font-weight: 600;
+}
+
+.BatchRangeRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.BatchRangeField {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--reader-muted);
+}
+
+.BatchRangeInput {
+  height: 32px;
+  padding: 0 0.55rem;
+  border-radius: 5px;
+  border: 1px solid var(--reader-chrome-border);
+  background-color: var(--reader-surface-low);
+  color: var(--reader-text);
+  font-family: inherit;
+  font-size: 0.82rem;
+  outline: none;
+}
+
+.BatchRangeInput:focus {
+  border-color: var(--reader-primary);
+}
+
+.BatchSummaryText {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--reader-muted);
+}
+
 .SidebarStats {
   display: flex;
   align-items: center;
@@ -396,6 +243,14 @@
   flex: 1;
   overflow-y: auto;
   padding: 0.45rem;
+}
+
+.EmptyTocText {
+  padding: 1rem;
+  font-size: 0.8rem;
+  opacity: 0.65;
+  text-align: center;
+  margin: 0;
 }
 
 .TocItemRow {
@@ -461,7 +316,7 @@
   color: #3f5048;
 }
 
-.ThemeNight .BadgeCached {
+:global([data-theme="dark"]) .BadgeCached {
   background-color: rgba(126, 153, 139, 0.22);
   color: #9ec4b0;
 }
@@ -476,7 +331,7 @@
   color: #b42318;
 }
 
-.ThemeNight .BadgeStubbed {
+:global([data-theme="dark"]) .BadgeStubbed {
   background-color: rgba(248, 113, 113, 0.2);
   color: #fca5a5;
 }
@@ -490,7 +345,7 @@
   color: #785b18;
 }
 
-.ThemeNight .BadgeStubNote {
+:global([data-theme="dark"]) .BadgeStubNote {
   color: #eec067;
 }
 
@@ -519,49 +374,19 @@
   cursor: default;
 }
 
-.BookmarkItem {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.5rem 0.6rem;
-  border-radius: 6px;
-  font-size: 0.8rem;
-  cursor: pointer;
-  border: 1px solid var(--reader-chrome-border);
-  margin-bottom: 0.4rem;
-  background-color: var(--reader-surface-card);
-}
-
-.BookmarkItem:hover {
-  border-color: var(--reader-primary);
-}
-
-.DetailsPanel {
-  padding: 1rem;
-  font-size: 0.82rem;
-  line-height: 1.6;
+.DetailsActionGroup {
+  margin-top: 0.5rem;
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.35rem;
 }
 
-.DetailsPanel p {
-  margin: 0;
+.CoverStatusMsg {
+  font-size: 0.75rem;
+  color: var(--reader-primary);
 }
 
-/* ── Reading Stage ── */
-.ReadingStage {
-  flex: 1;
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: var(--reader-stage-bg);
-  overflow: hidden;
-  padding: 1rem;
-  min-width: 0;
-}
-
+/* ── Online Chapter Paper & Prose ── */
 .BookPaperContainer {
   position: relative;
   width: 100%;
@@ -669,222 +494,20 @@
   justify-content: center;
 }
 
-.PrimaryActionBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.55rem 1rem;
-  background-color: var(--reader-primary);
-  color: #ffffff;
-  border-radius: 6px;
-  font-size: 0.84rem;
-  font-weight: 500;
-  border: none;
-  cursor: pointer;
-}
-
-.ThemeNight .PrimaryActionBtn {
-  color: #141517;
-}
-
-.PrimaryActionBtn:hover:not(:disabled) {
-  opacity: 0.9;
-}
-
-.PrimaryActionBtn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.SecondaryActionBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.52rem 0.95rem;
-  background-color: transparent;
-  color: var(--reader-text);
-  border: 1px solid var(--reader-chrome-border);
-  border-radius: 6px;
-  font-size: 0.84rem;
-  cursor: pointer;
-}
-
-.SecondaryActionBtn:hover:not(:disabled) {
-  background-color: rgba(134, 115, 109, 0.1);
-}
-
-.SecondaryActionBtn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-/* ── Footer ── */
-.Footer {
-  height: 44px;
-  background-color: var(--reader-chrome-bg);
-  border-top: 1px solid var(--reader-chrome-border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 1.25rem;
-  z-index: 30;
-  flex-shrink: 0;
-}
-
-.FooterHidden {
-  height: 0;
-  overflow: hidden;
-  border-top: none;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.FooterSliderGroup {
-  flex: 1;
-  max-width: 600px;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  margin: 0 1rem;
-}
-
-.ScrubberRoot {
-  flex: 1;
-}
-
-.ScrubberControl {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  padding: 0.45rem 0;
-  cursor: pointer;
-  touch-action: none;
-}
-
-.ScrubberTrack {
-  position: relative;
-  width: 100%;
-  height: 4px;
-  border-radius: 9999px;
-  background-color: rgba(134, 115, 109, 0.25);
-}
-
-.ScrubberIndicator {
-  position: absolute;
-  height: 100%;
-  border-radius: 9999px;
-  background-color: var(--reader-primary);
-}
-
-.ScrubberThumb {
-  width: 13px;
-  height: 13px;
-  border-radius: 9999px;
-  background-color: var(--reader-primary);
-  border: 2px solid #ffffff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
-  outline: none;
-}
-
-.ProgressPercent {
-  font-size: 0.75rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--reader-primary);
-  min-width: 36px;
-}
-
-.LocationLabel {
-  font-size: 0.75rem;
-  color: var(--reader-text);
-  opacity: 0.7;
-  white-space: nowrap;
-}
-
-/* ── Confirmation AlertDialog ── */
-.ModalBackdrop {
-  position: fixed;
-  inset: 0;
-  background-color: rgba(25, 28, 31, 0.5);
-  backdrop-filter: blur(2px);
-  z-index: 1000;
-}
-
-.ModalPopup {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 92%;
-  max-width: 440px;
-  background-color: var(--reader-surface-card, #ffffff);
-  color: var(--reader-text, #24272a);
-  border: 1px solid var(--reader-chrome-border, #e2ddd2);
-  border-radius: 10px;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.24);
-  z-index: 1001;
-  overflow: hidden;
-  outline: none;
-}
-
-.ModalHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.9rem 1.15rem;
-  border-bottom: 1px solid var(--reader-chrome-border, #e2ddd2);
-}
-
-.ModalTitle {
-  margin: 0;
-  font-family: "Literata", serif;
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.ModalBody {
-  padding: 1rem 1.15rem;
-  font-size: 0.85rem;
-  line-height: 1.5;
-}
-
-.ModalFooter {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.6rem;
-  padding: 0.8rem 1.15rem;
-  border-top: 1px solid var(--reader-chrome-border, #e2ddd2);
-}
-
-.DangerActionBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.5rem 0.95rem;
-  background-color: #ba1a1a;
-  color: #ffffff;
-  border: none;
-  border-radius: 6px;
-  font-size: 0.83rem;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.DangerActionBtn:hover:not(:disabled) {
-  background-color: #93000a;
-}
-
-.SpinIcon {
-  animation: onlineReaderSpin 1s linear infinite;
-}
-
-@keyframes onlineReaderSpin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+/* ── Reader Modal Theme Bridge ── */
+.ReaderModalPopup {
+  --modal-bg: var(--reader-surface-card, #ffffff);
+  --modal-text: var(--reader-text, #24272a);
+  --modal-border: var(--reader-chrome-border, #e2ddd2);
+  --modal-divider: var(--reader-chrome-border, #e2ddd2);
+  --modal-muted: var(--reader-muted, #6f6960);
+  --modal-footer-bg: var(--reader-chrome-bg, #f8f6f0);
+  --modal-close-hover: rgba(134, 115, 109, 0.15);
+  --btn-primary-bg: var(--reader-primary);
+  --btn-primary-hover: var(--reader-primary);
+  --btn-secondary-border: var(--reader-chrome-border);
+  --btn-secondary-fg: var(--reader-text);
+  --btn-secondary-hover: rgba(134, 115, 109, 0.12);
 }
 
 .LoadingStageBanner {

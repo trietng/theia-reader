@@ -1,41 +1,6 @@
-.Backdrop {
-  position: fixed;
-  inset: 0;
-  background-color: rgba(25, 28, 31, 0.45);
-  backdrop-filter: blur(2px);
-  z-index: 1000;
-  transition: opacity 0.15s ease-out;
-}
-
-.Backdrop[data-starting-style],
-.Backdrop[data-ending-style] {
-  opacity: 0;
-}
-
-:global([data-theme="dark"]) .Backdrop,
-:global(.dark) .Backdrop {
-  background-color: rgba(0, 0, 0, 0.65);
-}
-
-.Popup {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 92%;
+.SettingsPopup {
   max-width: 640px;
   max-height: 82vh;
-  display: flex;
-  flex-direction: column;
-  background-color: #ffffff;
-  border: 1px solid #e2ddd2;
-  border-radius: 0.5rem;
-  box-shadow: 0 8px 16px rgba(36, 39, 42, 0.06), 0 20px 48px rgba(36, 39, 42, 0.14);
-  color: #24272a;
-  z-index: 1001;
-  overflow: hidden;
-  outline: none;
-  transition: opacity 0.15s ease-out, transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
 
   --rac-border: rgba(217, 194, 186, 0.6);
   --rac-hover: #eceef2;
@@ -44,75 +9,13 @@
   --rac-track-bg: rgba(134, 115, 109, 0.22);
 }
 
-.Popup[data-starting-style],
-.Popup[data-ending-style] {
-  opacity: 0;
-  transform: translate(-50%, -48%) scale(0.98);
-}
-
-:global([data-theme="dark"]) .Popup,
-:global(.dark) .Popup {
-  background-color: #1c1e21;
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);
-  color: #dcd7ce;
-
+:global([data-theme="dark"]) .SettingsPopup,
+:global(.dark) .SettingsPopup {
   --rac-border: rgba(255, 255, 255, 0.14);
   --rac-hover: rgba(255, 255, 255, 0.08);
   --rac-active-bg: rgba(212, 122, 91, 0.2);
   --rac-primary: #d47a5b;
   --rac-track-bg: rgba(255, 255, 255, 0.16);
-}
-
-.Header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 20px;
-  border-bottom: 1px solid rgba(217, 194, 186, 0.45);
-  flex-shrink: 0;
-}
-
-:global([data-theme="dark"]) .Header,
-:global(.dark) .Header {
-  border-bottom-color: rgba(255, 255, 255, 0.1);
-}
-
-.Title {
-  margin: 0;
-  font-family: 'Literata', Georgia, serif;
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.CloseBtn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  background: transparent;
-  border: none;
-  border-radius: 0.25rem;
-  color: #53433e;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-:global([data-theme="dark"]) .CloseBtn,
-:global(.dark) .CloseBtn {
-  color: #a89f91;
-}
-
-.CloseBtn:hover {
-  background-color: #e7e8ec;
-  color: #24272a;
-}
-
-:global([data-theme="dark"]) .CloseBtn:hover,
-:global(.dark) .CloseBtn:hover {
-  background-color: rgba(255, 255, 255, 0.08);
-  color: #dcd7ce;
 }
 
 .TabsRoot {
@@ -274,87 +177,6 @@
   color: #a89f91;
 }
 
-/* ── Base UI Switch ── */
-.SwitchRoot {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  width: 40px;
-  height: 22px;
-  padding: 2px;
-  border-radius: 9999px;
-  background-color: #d6d0c4;
-  border: none;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background-color 0.15s ease;
-  box-sizing: border-box;
-}
-
-:global([data-theme="dark"]) .SwitchRoot,
-:global(.dark) .SwitchRoot {
-  background-color: rgba(255, 255, 255, 0.2);
-}
-
-.SwitchRoot[data-checked] {
-  background-color: #8c4a32;
-}
-
-:global([data-theme="dark"]) .SwitchRoot[data-checked],
-:global(.dark) .SwitchRoot[data-checked] {
-  background-color: #d47a5b;
-}
-
-.SwitchThumb {
-  width: 18px;
-  height: 18px;
-  border-radius: 9999px;
-  background-color: #ffffff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  transition: transform 0.15s ease;
-}
-
-.SwitchRoot[data-checked] .SwitchThumb {
-  transform: translateX(18px);
-}
-
-.ResetBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 0.25rem;
-  border: 1px solid rgba(217, 194, 186, 0.6);
-  background: transparent;
-  color: inherit;
-  font-family: 'Hanken Grotesk', sans-serif;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background-color 0.15s ease;
-}
-
-.ResetBtn:hover:not(:disabled) {
-  background-color: #eceef2;
-}
-
-.ResetBtn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-:global([data-theme="dark"]) .ResetBtn,
-:global(.dark) .ResetBtn {
-  border-color: rgba(255, 255, 255, 0.14);
-}
-
-:global([data-theme="dark"]) .ResetBtn:hover:not(:disabled),
-:global(.dark) .ResetBtn:hover:not(:disabled) {
-  background-color: rgba(255, 255, 255, 0.08);
-}
-
 .RuntimeStack {
   display: flex;
   flex-direction: column;
@@ -494,6 +316,75 @@
   border-color: #d47a5b;
 }
 
+.RepoList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.RepoRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 0.25rem;
+  border: 1px solid rgba(217, 194, 186, 0.45);
+  background-color: #ffffff;
+}
+
+:global([data-theme="dark"]) .RepoRow,
+:global(.dark) .RepoRow {
+  background-color: #141517;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.RepoUrl {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: #24272a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:global([data-theme="dark"]) .RepoUrl,
+:global(.dark) .RepoUrl {
+  color: #dcd7ce;
+}
+
+.RepoRemoveBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: #858076;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.RepoRemoveBtn:hover:not(:disabled) {
+  background-color: rgba(180, 35, 24, 0.1);
+  color: #b42318;
+}
+
+.RepoRemoveBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+:global([data-theme="dark"]) .RepoRemoveBtn:hover:not(:disabled),
+:global(.dark) .RepoRemoveBtn:hover:not(:disabled) {
+  background-color: rgba(248, 113, 113, 0.16);
+  color: #f97066;
+}
+
 .InlineCode {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
@@ -564,57 +455,6 @@
   color: #a89f91;
 }
 
-.InstallBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 11px;
-  border: none;
-  border-radius: 0.25rem;
-  background-color: #8c4a32;
-  color: #ffffff;
-  font-family: 'Hanken Grotesk', sans-serif;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  flex-shrink: 0;
-  white-space: nowrap;
-  transition: background-color 0.15s ease, opacity 0.15s ease;
-}
-
-.InstallBtn:hover:not(:disabled) {
-  background-color: #763d28;
-}
-
-.InstallBtn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-:global([data-theme="dark"]) .InstallBtn,
-:global(.dark) .InstallBtn {
-  background-color: #d47a5b;
-}
-
-:global([data-theme="dark"]) .InstallBtn:hover:not(:disabled),
-:global(.dark) .InstallBtn:hover:not(:disabled) {
-  background-color: #b86043;
-}
-
-.SpinIcon {
-  animation: settingsSpin 1s linear infinite;
-}
-
-@keyframes settingsSpin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .PathList {
   display: flex;
   flex-direction: column;
@@ -653,46 +493,4 @@
   font-size: 12px;
   word-break: break-all;
   user-select: text;
-}
-
-.Footer {
-  display: flex;
-  justify-content: flex-end;
-  padding: 12px 20px;
-  border-top: 1px solid rgba(217, 194, 186, 0.45);
-  background-color: #f0ece1;
-  flex-shrink: 0;
-}
-
-:global([data-theme="dark"]) .Footer,
-:global(.dark) .Footer {
-  background-color: #141517;
-  border-top-color: rgba(255, 255, 255, 0.1);
-}
-
-.DoneBtn {
-  height: 32px;
-  padding: 0 16px;
-  border: none;
-  border-radius: 0.25rem;
-  background-color: #8c4a32;
-  color: #ffffff;
-  font-family: 'Hanken Grotesk', sans-serif;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.DoneBtn:hover {
-  background-color: #763d28;
-}
-
-:global([data-theme="dark"]) .DoneBtn,
-:global(.dark) .DoneBtn {
-  background-color: #d47a5b;
-}
-
-:global([data-theme="dark"]) .DoneBtn:hover,
-:global(.dark) .DoneBtn:hover {
-  background-color: #b86043;
 }

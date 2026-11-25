@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -75,6 +77,31 @@ type OnlinePlugin struct {
 	URL     string `json:"url"`
 	IconURL string `json:"iconUrl"`
 	Repo    string `json:"repo"`
+}
+
+// OnlinePluginFilterOption describes a single selectable option for Picker, Checkbox, or XCheckbox filters.
+type OnlinePluginFilterOption struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// OnlinePluginFilter describes a browse filter declared by a source plugin.
+type OnlinePluginFilter struct {
+	Key            string                     `json:"key"`
+	Label          string                     `json:"label"`
+	Type           string                     `json:"type"`
+	Options        []OnlinePluginFilterOption `json:"options"`
+	DefaultText    string                     `json:"defaultText"`
+	DefaultBool    bool                       `json:"defaultBool"`
+	DefaultList    []string                   `json:"defaultList"`
+	DefaultInclude []string                   `json:"defaultInclude"`
+	DefaultExclude []string                   `json:"defaultExclude"`
+}
+
+// OnlineFilterInput carries a serialized `-f key=value` filter argument for BrowseOnlinePlugin.
+type OnlineFilterInput struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
 }
 
 // OnlineNovelSummary describes a novel item returned by popular/latest/search commands.
@@ -825,14 +852,37 @@ func looksLikeNeedsAuth(msg string) bool {
 		strings.Contains(lower, "cloudflare")
 }
 
-func (s *OnlineSourcesService) execLNReaderCLI(timeout time.Duration, subArgs ...string) ([]byte, error) {
+var authPluginHintRegex = regexp.MustCompile(`(?i)lnreader\s+auth\s+([A-Za-z0-9_.-]+)`)
+
+func extractPluginIDFromAuthHint(hint, msg string) string {
+	for _, s := range []string{hint, msg} {
+		if m := authPluginHintRegex.FindStringSubmatch(s); len(m) >= 2 {
+			return strings.TrimSpace(m[1])
+		}
+	}
+	return ""
+}
+
+func validateHTTPURL(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", errors.New("URL is required")
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", fmt.Errorf("invalid URL %q: must start with http:// or https://", trimmed)
+	}
+	return trimmed, nil
+}
+
+func (s *OnlineSourcesService) execLNReaderCLIRaw(timeout time.Duration, subArgs ...string) ([]byte, []byte, error) {
 	nodeRes, nodeErr := s.requireSupportedNode()
 	if nodeErr != nil {
-		return nil, nodeErr
+		return nil, nil, nodeErr
 	}
 	cliPath, cliErr := s.resolveCLIScriptPath()
 	if cliErr != nil {
-		return nil, cliErr
+		return nil, nil, cliErr
 	}
 
 	fullArgs := make([]string, 0, 4+len(subArgs))
@@ -843,10 +893,55 @@ func (s *OnlineSourcesService) execLNReaderCLI(timeout time.Duration, subArgs ..
 	defer cancel()
 
 	stdout, stderr, err := s.runCLI(ctx, nodeRes.ExecutablePath, cliPath, fullArgs...)
+	return stdout, stderr, err
+}
+
+func (s *OnlineSourcesService) execLNReaderCLI(timeout time.Duration, subArgs ...string) ([]byte, error) {
+	stdout, stderr, err := s.execLNReaderCLIRaw(timeout, subArgs...)
 	if err != nil {
 		return nil, formatCLIError(stdout, stderr, err)
 	}
 	return bytes.TrimSpace(stdout), nil
+}
+
+// ListOnlinePluginRepos lists configured LNReader plugin repository URLs.
+func (s *OnlineSourcesService) ListOnlinePluginRepos() ([]string, error) {
+	out, err := s.execLNReaderCLI(15*time.Second, "plugins", "repo", "list", "--json")
+	if err != nil {
+		return nil, err
+	}
+	var repos []string
+	if err := json.Unmarshal(out, &repos); err != nil {
+		return nil, fmt.Errorf("failed to parse plugin repos output: %w", err)
+	}
+	if repos == nil {
+		repos = []string{}
+	}
+	return repos, nil
+}
+
+// AddOnlinePluginRepo adds a custom plugins.min.json repository URL and returns the updated list.
+func (s *OnlineSourcesService) AddOnlinePluginRepo(repoURL string) ([]string, error) {
+	cleanURL, err := validateHTTPURL(repoURL)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.execLNReaderCLI(15*time.Second, "plugins", "repo", "add", cleanURL); err != nil {
+		return nil, err
+	}
+	return s.ListOnlinePluginRepos()
+}
+
+// RemoveOnlinePluginRepo removes a configured repository URL and returns the updated list.
+func (s *OnlineSourcesService) RemoveOnlinePluginRepo(repoURL string) ([]string, error) {
+	cleanURL := strings.TrimSpace(repoURL)
+	if cleanURL == "" {
+		return nil, errors.New("repository URL is required")
+	}
+	if _, err := s.execLNReaderCLI(15*time.Second, "plugins", "repo", "remove", cleanURL); err != nil {
+		return nil, err
+	}
+	return s.ListOnlinePluginRepos()
 }
 
 // ListOnlinePlugins lists available LNReader plugins via `@lnreader/cli plugins list --json`.
@@ -869,8 +964,114 @@ func (s *OnlineSourcesService) ListOnlinePlugins(refresh bool) ([]OnlinePlugin, 
 	return plugins, nil
 }
 
-// BrowseOnlinePlugin fetches popular or latest novels for a plugin.
-func (s *OnlineSourcesService) BrowseOnlinePlugin(pluginID string, latest bool, page int) (OnlineBrowseResult, error) {
+func parseOnlinePluginFiltersJSON(out []byte) ([]OnlinePluginFilter, error) {
+	trimmed := bytes.TrimSpace(out)
+	if len(trimmed) == 0 {
+		return []OnlinePluginFilter{}, nil
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse plugin filters: %w", err)
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return nil, errors.New("unexpected plugin filters JSON: expected object")
+	}
+
+	filters := []OnlinePluginFilter{}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return nil, fmt.Errorf("failed reading filter key: %w", err)
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return nil, errors.New("unexpected non-string filter key")
+		}
+
+		var raw struct {
+			Label   string                     `json:"label"`
+			Type    string                     `json:"type"`
+			Value   json.RawMessage            `json:"value"`
+			Options []OnlinePluginFilterOption `json:"options"`
+		}
+		if err := dec.Decode(&raw); err != nil {
+			return nil, fmt.Errorf("failed to decode filter %q: %w", key, err)
+		}
+
+		f := OnlinePluginFilter{
+			Key:            key,
+			Label:          raw.Label,
+			Type:           raw.Type,
+			Options:        raw.Options,
+			DefaultList:    []string{},
+			DefaultInclude: []string{},
+			DefaultExclude: []string{},
+		}
+		if f.Label == "" {
+			f.Label = key
+		}
+		if f.Options == nil {
+			f.Options = []OnlinePluginFilterOption{}
+		}
+
+		valRaw := bytes.TrimSpace(raw.Value)
+		if len(valRaw) > 0 && !bytes.Equal(valRaw, []byte("null")) {
+			switch raw.Type {
+			case "Text", "Picker":
+				var strVal string
+				if err := json.Unmarshal(valRaw, &strVal); err == nil {
+					f.DefaultText = strVal
+				}
+			case "Switch":
+				var boolVal bool
+				if err := json.Unmarshal(valRaw, &boolVal); err == nil {
+					f.DefaultBool = boolVal
+				}
+			case "Checkbox":
+				var listVal []string
+				if err := json.Unmarshal(valRaw, &listVal); err == nil && listVal != nil {
+					f.DefaultList = listVal
+				}
+			case "XCheckbox":
+				var xVal struct {
+					Include []string `json:"include"`
+					Exclude []string `json:"exclude"`
+				}
+				if err := json.Unmarshal(valRaw, &xVal); err == nil {
+					if xVal.Include != nil {
+						f.DefaultInclude = xVal.Include
+					}
+					if xVal.Exclude != nil {
+						f.DefaultExclude = xVal.Exclude
+					}
+				}
+			}
+		}
+
+		filters = append(filters, f)
+	}
+
+	return filters, nil
+}
+
+// GetOnlinePluginFilters returns the browse filter schema declared by a source plugin.
+func (s *OnlineSourcesService) GetOnlinePluginFilters(pluginID string) ([]OnlinePluginFilter, error) {
+	id := strings.TrimSpace(pluginID)
+	if id == "" {
+		return nil, errors.New("pluginID is required")
+	}
+	out, err := s.execLNReaderCLI(30*time.Second, "popular", "-p", id, "--filters", "--json")
+	if err != nil {
+		return nil, err
+	}
+	return parseOnlinePluginFiltersJSON(out)
+}
+
+// BrowseOnlinePlugin fetches popular or latest novels for a plugin, applying optional plugin filters in popular mode.
+func (s *OnlineSourcesService) BrowseOnlinePlugin(pluginID string, latest bool, page int, filters []OnlineFilterInput) (OnlineBrowseResult, error) {
 	id := strings.TrimSpace(pluginID)
 	if id == "" {
 		return OnlineBrowseResult{}, errors.New("pluginID is required")
@@ -882,6 +1083,14 @@ func (s *OnlineSourcesService) BrowseOnlinePlugin(pluginID string, latest bool, 
 	args := []string{"popular", "-p", id, "--page", strconv.Itoa(page), "--json"}
 	if latest {
 		args = append(args, "--latest")
+	} else {
+		for _, f := range filters {
+			k := strings.TrimSpace(f.Key)
+			if k == "" {
+				continue
+			}
+			args = append(args, "-f", k+"="+f.Value)
+		}
 	}
 	out, err := s.execLNReaderCLI(30*time.Second, args...)
 	if err != nil {
@@ -908,11 +1117,15 @@ func (s *OnlineSourcesService) BrowseOnlinePlugin(pluginID string, latest bool, 
 	return OnlineBrowseResult{Items: items}, nil
 }
 
-// SearchOnlinePlugins searches one plugin (when pluginID is set) or across plugins (optionally filtered by lang).
-func (s *OnlineSourcesService) SearchOnlinePlugins(query string, pluginID string, lang string, page int, limit int) ([]OnlinePluginSearchResult, error) {
+// SearchOnlinePlugins searches novels within a single source plugin.
+func (s *OnlineSourcesService) SearchOnlinePlugins(query string, pluginID string, page int, limit int) ([]OnlinePluginSearchResult, error) {
 	q := strings.TrimSpace(query)
 	if q == "" {
 		return nil, errors.New("search query is required")
+	}
+	trimmedPlugin := strings.TrimSpace(pluginID)
+	if trimmedPlugin == "" {
+		return nil, errors.New("pluginID is required")
 	}
 	if page < 1 {
 		page = 1
@@ -921,20 +1134,9 @@ func (s *OnlineSourcesService) SearchOnlinePlugins(query string, pluginID string
 		limit = 12
 	}
 
-	args := []string{"search", q, "--page", strconv.Itoa(page), "--limit", strconv.Itoa(limit), "--json"}
-	trimmedPlugin := strings.TrimSpace(pluginID)
-	trimmedLang := strings.TrimSpace(lang)
-	timeout := 30 * time.Second
-	if trimmedPlugin != "" {
-		args = append(args, "-p", trimmedPlugin)
-	} else {
-		timeout = 45 * time.Second
-		if trimmedLang != "" {
-			args = append(args, "--lang", trimmedLang)
-		}
-	}
+	args := []string{"search", q, "-p", trimmedPlugin, "--page", strconv.Itoa(page), "--limit", strconv.Itoa(limit), "--json"}
 
-	out, err := s.execLNReaderCLI(timeout, args...)
+	out, err := s.execLNReaderCLI(30*time.Second, args...)
 	if err != nil {
 		if ce, ok := extractCLIError(err); ok {
 			return []OnlinePluginSearchResult{
@@ -969,33 +1171,7 @@ func (s *OnlineSourcesService) SearchOnlinePlugins(query string, pluginID string
 	return groups, nil
 }
 
-// GetOnlineNovelDetail fetches full novel metadata and chapters for a novel in a plugin.
-func (s *OnlineSourcesService) GetOnlineNovelDetail(pluginID string, novelPath string, includeChapters bool) (OnlineNovelDetail, error) {
-	id := strings.TrimSpace(pluginID)
-	p := strings.TrimSpace(novelPath)
-	if id == "" || p == "" {
-		return OnlineNovelDetail{}, errors.New("pluginID and novelPath are required")
-	}
-
-	args := []string{"info", "-p", id, p, "--json"}
-	if includeChapters {
-		args = append(args, "--chapters")
-	}
-	out, err := s.execLNReaderCLI(30*time.Second, args...)
-	if err != nil {
-		if ce, ok := extractCLIError(err); ok {
-			return OnlineNovelDetail{
-				Path:      p,
-				PluginID:  id,
-				Chapters:  []OnlineChapter{},
-				ErrorCode: ce.Code,
-				Error:     ce.Message,
-				Hint:      ce.Hint,
-			}, nil
-		}
-		return OnlineNovelDetail{}, err
-	}
-
+func parseOnlineNovelDetailJSON(out []byte, fallbackPluginID string) (OnlineNovelDetail, error) {
 	var raw struct {
 		Name    string  `json:"name"`
 		Path    string  `json:"path"`
@@ -1042,7 +1218,7 @@ func (s *OnlineSourcesService) GetOnlineNovelDetail(pluginID string, novelPath s
 
 	pluginOutID := raw.Plugin.ID
 	if pluginOutID == "" {
-		pluginOutID = id
+		pluginOutID = fallbackPluginID
 	}
 
 	return OnlineNovelDetail{
@@ -1062,6 +1238,65 @@ func (s *OnlineSourcesService) GetOnlineNovelDetail(pluginID string, novelPath s
 		ChapterCount:  raw.ChapterCount,
 		Chapters:      chapters,
 	}, nil
+}
+
+// GetOnlineNovelDetail fetches full novel metadata and chapters for a novel in a plugin.
+func (s *OnlineSourcesService) GetOnlineNovelDetail(pluginID string, novelPath string, includeChapters bool) (OnlineNovelDetail, error) {
+	id := strings.TrimSpace(pluginID)
+	p := strings.TrimSpace(novelPath)
+	if id == "" || p == "" {
+		return OnlineNovelDetail{}, errors.New("pluginID and novelPath are required")
+	}
+
+	args := []string{"info", "-p", id, p, "--json"}
+	if includeChapters {
+		args = append(args, "--chapters")
+	}
+	out, err := s.execLNReaderCLI(30*time.Second, args...)
+	if err != nil {
+		if ce, ok := extractCLIError(err); ok {
+			return OnlineNovelDetail{
+				Path:      p,
+				PluginID:  id,
+				Chapters:  []OnlineChapter{},
+				ErrorCode: ce.Code,
+				Error:     ce.Message,
+				Hint:      ce.Hint,
+			}, nil
+		}
+		return OnlineNovelDetail{}, err
+	}
+
+	return parseOnlineNovelDetailJSON(out, id)
+}
+
+// ResolveOnlineNovelURL resolves a full web novel URL against configured plugins and returns novel details.
+func (s *OnlineSourcesService) ResolveOnlineNovelURL(rawURL string, includeChapters bool) (OnlineNovelDetail, error) {
+	cleanURL, err := validateHTTPURL(rawURL)
+	if err != nil {
+		return OnlineNovelDetail{}, err
+	}
+
+	args := []string{"info", cleanURL, "--json"}
+	if includeChapters {
+		args = append(args, "--chapters")
+	}
+	out, err := s.execLNReaderCLI(30*time.Second, args...)
+	if err != nil {
+		if ce, ok := extractCLIError(err); ok {
+			return OnlineNovelDetail{
+				PluginID:  extractPluginIDFromAuthHint(ce.Hint, ce.Message),
+				URL:       cleanURL,
+				Chapters:  []OnlineChapter{},
+				ErrorCode: ce.Code,
+				Error:     ce.Message,
+				Hint:      ce.Hint,
+			}, nil
+		}
+		return OnlineNovelDetail{}, err
+	}
+
+	return parseOnlineNovelDetailJSON(out, "")
 }
 
 var kvKeySelectedPlugin = []byte("online:selected_plugin")

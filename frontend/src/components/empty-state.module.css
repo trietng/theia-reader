@@ -1,0 +1,83 @@
+.Container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.VariantDashed {
+  width: 100%;
+  max-width: 440px;
+  margin: 32px auto;
+  padding: 44px 24px;
+  border: 1px dashed #e2ddd2;
+  border-radius: 0.5rem;
+  background-color: #f0ece1;
+}
+
+:global([data-theme="dark"]) .VariantDashed,
+:global(.dark) .VariantDashed {
+  border-color: rgba(255, 255, 255, 0.1);
+  background-color: #141517;
+}
+
+.VariantPlain {
+  max-width: 520px;
+  margin: auto;
+  padding: 48px 24px;
+}
+
+.IconWrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 9999px;
+  background-color: rgba(140, 74, 50, 0.12);
+  color: #8c4a32;
+  margin-bottom: 14px;
+}
+
+:global([data-theme="dark"]) .IconWrapper,
+:global(.dark) .IconWrapper {
+  background-color: rgba(212, 122, 91, 0.18);
+  color: #d47a5b;
+}
+
+.Title {
+  margin: 0 0 6px 0;
+  font-family: 'Literata', Georgia, serif;
+  font-size: 18px;
+  font-weight: 600;
+  color: #24272a;
+}
+
+:global([data-theme="dark"]) .Title,
+:global(.dark) .Title {
+  color: #dcd7ce;
+}
+
+.Description {
+  margin: 0 0 16px 0;
+  max-width: 400px;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 13px;
+  line-height: 19px;
+  color: #53433e;
+}
+
+:global([data-theme="dark"]) .Description,
+:global(.dark) .Description {
+  color: #a89f91;
+}
+
+.Actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}

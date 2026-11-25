@@ -1,31 +1,22 @@
-import { Popover } from "@base-ui/react/popover";
-import { Slider } from "@base-ui/react/slider";
-import { Tabs } from "@base-ui/react/tabs";
 import {
-  ArrowLeftIcon,
-  BookMarkedIcon,
-  BookmarkIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   FileUpIcon,
   Loader2Icon,
-  Maximize2Icon,
-  MenuIcon,
-  Minimize2Icon,
-  TypeIcon,
-  XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FoliateView } from "foliate-js";
 import type { Book } from "./bookshelf.types";
 import { getBookFile } from "../utils/book-file-store";
-import { BookshelfService, ConfigService } from "../../bindings/theia/internal/service";
-import {
-  type FontFamily,
-  type LayoutFlow,
-  type ReaderTheme,
-  ReadingAppearanceControls,
+import { BookshelfService } from "../../bindings/theia/internal/service";
+import type {
+  FontFamily,
+  LayoutFlow,
+  ReaderTheme,
 } from "./reading-appearance-controls.component";
+import { getFontStack, useReadingAppearance } from "../hooks/use-reading-appearance";
+import { Button } from "./button.component";
+import { ReaderShell } from "./reader-shell.component";
 import styles from "./epub-reader.module.css";
 
 // Import foliate-js view custom element definition
@@ -61,6 +52,7 @@ export function EpubReader({
   const onUpdateProgressRef = useRef(onUpdateProgress);
   onUpdateProgressRef.current = onUpdateProgress;
   const lastReportedPctRef = useRef<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Loading and error states
   const [isLoading, setIsLoading] = useState(false);
@@ -81,42 +73,14 @@ export function EpubReader({
   const [activeTocHref, setActiveTocHref] = useState("");
   const [tocSearchQuery, setTocSearchQuery] = useState("");
 
-  // Appearance & Settings
-  const [theme, setTheme] = useState<ReaderTheme>("parchment");
-  const [fontFamily, setFontFamily] = useState<FontFamily>("Literata");
-  const [fontSize, setFontSize] = useState<number>(18);
-  const [lineHeight, setLineHeight] = useState<number>(1.65);
-  const [isJustified, setIsJustified] = useState(true);
-  const [layoutFlow, setLayoutFlow] = useState<LayoutFlow>("paginated");
-  const [isAppearanceReady, setIsAppearanceReady] = useState(false);
-  const lastSavedAppearanceRef = useRef<string>("");
+  // Shared appearance settings (per-book SQLite or global config.json)
+  const { appearance, setAppearance } = useReadingAppearance(book?.id, "paginated");
+  const appearanceRef = useRef(appearance);
+  appearanceRef.current = appearance;
 
-  // UI Panels
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [sidebarTab, setSidebarTab] = useState<
-    "contents" | "bookmarks" | "details"
-  >("contents");
-  const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
-  const [isZenMode, setIsZenMode] = useState(false);
+  // EPUB-specific UI state
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [isTwoColumnSpread, setIsTwoColumnSpread] = useState(false);
-
-  const appearanceRef = useRef({
-    theme,
-    fontFamily,
-    fontSize,
-    lineHeight,
-    isJustified,
-    layoutFlow,
-  });
-  appearanceRef.current = {
-    theme,
-    fontFamily,
-    fontSize,
-    lineHeight,
-    isJustified,
-    layoutFlow,
-  };
 
   // Bookmarks
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
@@ -141,122 +105,6 @@ export function EpubReader({
     };
   }, [book?.id]);
 
-  // Load reading appearance (per-book from SQLite if book?.id exists, else global config.json)
-  useEffect(() => {
-    let cancelled = false;
-    setIsAppearanceReady(false);
-
-    const loadAppearance = async () => {
-      try {
-        const loaded = book?.id
-          ? await BookshelfService.GetBookReadingAppearance(book.id)
-          : (await ConfigService.GetConfigData()).readingAppearance;
-
-        if (cancelled || !loaded) return;
-
-        const nextTheme: ReaderTheme =
-          loaded.theme === "parchment" ||
-          loaded.theme === "crisp" ||
-          loaded.theme === "sepia" ||
-          loaded.theme === "night"
-            ? loaded.theme
-            : "parchment";
-        const nextFont: FontFamily =
-          loaded.fontFamily === "Literata" ||
-          loaded.fontFamily === "Hanken Grotesk" ||
-          loaded.fontFamily === "Georgia" ||
-          loaded.fontFamily === "serif"
-            ? loaded.fontFamily
-            : "Literata";
-        const nextSize =
-          typeof loaded.fontSize === "number" && loaded.fontSize >= 13 && loaded.fontSize <= 28
-            ? loaded.fontSize
-            : 18;
-        const nextLineHeight =
-          typeof loaded.lineHeight === "number" && loaded.lineHeight > 0
-            ? loaded.lineHeight
-            : 1.65;
-        const nextJustified =
-          typeof loaded.isJustified === "boolean" ? loaded.isJustified : true;
-        const nextFlow: LayoutFlow =
-          loaded.layoutFlow === "paginated" || loaded.layoutFlow === "scrolled"
-            ? loaded.layoutFlow
-            : "paginated";
-
-        lastSavedAppearanceRef.current = JSON.stringify({
-          theme: nextTheme,
-          fontFamily: nextFont,
-          fontSize: nextSize,
-          lineHeight: nextLineHeight,
-          isJustified: nextJustified,
-          layoutFlow: nextFlow,
-        });
-
-        setTheme(nextTheme);
-        setFontFamily(nextFont);
-        setFontSize(nextSize);
-        setLineHeight(nextLineHeight);
-        setIsJustified(nextJustified);
-        setLayoutFlow(nextFlow);
-      } catch (err) {
-        console.warn("Could not load reading appearance:", err);
-      } finally {
-        if (!cancelled) {
-          setIsAppearanceReady(true);
-        }
-      }
-    };
-
-    loadAppearance();
-    return () => {
-      cancelled = true;
-    };
-  }, [book?.id]);
-
-  // Persist reading appearance changes to config.json and (when linked) to SQLite reading_appearance
-  useEffect(() => {
-    if (!isAppearanceReady) return;
-
-    const payload = {
-      theme,
-      fontFamily,
-      fontSize,
-      lineHeight,
-      isJustified,
-      layoutFlow,
-    };
-    const serialized = JSON.stringify(payload);
-    if (serialized === lastSavedAppearanceRef.current) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      lastSavedAppearanceRef.current = serialized;
-      if (book?.id) {
-        BookshelfService.UpdateBookReadingAppearance(book.id, payload).catch((err) => {
-          console.warn("Could not save book reading appearance:", err);
-        });
-      } else {
-        ConfigService.SetReadingAppearance(payload).catch((err) => {
-          console.warn("Could not save reading appearance to config.json:", err);
-        });
-      }
-    }, 200);
-
-    return () => window.clearTimeout(timer);
-  }, [
-    isAppearanceReady,
-    book?.id,
-    theme,
-    fontFamily,
-    fontSize,
-    lineHeight,
-    isJustified,
-    layoutFlow,
-  ]);
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
   // Generate CSS to inject into foliate-js renderer
   const generateReaderStyles = useCallback(
     (
@@ -268,7 +116,7 @@ export function EpubReader({
     ) => {
       let textColor = "#24272a";
       let linkColor = "#8c4a32";
-      let bodyBg = "transparent";
+      const bodyBg = "transparent";
 
       if (currentTheme === "crisp") {
         textColor = "#191c1f";
@@ -282,13 +130,7 @@ export function EpubReader({
       }
 
       const origin = window.location.origin;
-      const fontStackMap: Record<FontFamily, string> = {
-        Literata: `'Literata', Georgia, serif`,
-        "Hanken Grotesk": `'Hanken Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`,
-        Georgia: `Georgia, 'Times New Roman', serif`,
-        serif: `serif`,
-      };
-      const resolvedFontFamily = fontStackMap[currentFont];
+      const resolvedFontFamily = getFontStack(currentFont);
 
       return `
       @namespace epub "http://www.idpf.org/2007/ops";
@@ -356,21 +198,21 @@ export function EpubReader({
     if (!viewRef.current || !viewRef.current.renderer) return;
     try {
       const css = generateReaderStyles(
-        theme,
-        fontFamily,
-        fontSize,
-        lineHeight,
-        isJustified,
+        appearance.theme,
+        appearance.fontFamily,
+        appearance.fontSize,
+        appearance.lineHeight,
+        appearance.isJustified,
       );
       viewRef.current.renderer.setStyles?.(css);
-      viewRef.current.renderer.setAttribute("flow", layoutFlow);
+      viewRef.current.renderer.setAttribute("flow", appearance.layoutFlow);
     } catch (err) {
       console.warn("Could not apply styles to foliate renderer:", err);
     }
 
     const updateSpread = () => {
       const cols = (viewRef.current?.renderer as { columnCount?: number } | undefined)?.columnCount;
-      setIsTwoColumnSpread(layoutFlow === "paginated" && (cols ?? 0) >= 2);
+      setIsTwoColumnSpread(appearance.layoutFlow === "paginated" && (cols ?? 0) >= 2);
     };
 
     const rafId = window.requestAnimationFrame(updateSpread);
@@ -387,16 +229,7 @@ export function EpubReader({
       window.cancelAnimationFrame(rafId);
       observer?.disconnect();
     };
-  }, [
-    theme,
-    fontFamily,
-    fontSize,
-    lineHeight,
-    isJustified,
-    layoutFlow,
-    generateReaderStyles,
-    isBookLoaded,
-  ]);
+  }, [appearance, generateReaderStyles, isBookLoaded]);
 
   // Open an EPUB file (File, Blob, or URL)
   const loadEpub = useCallback(
@@ -677,486 +510,207 @@ export function EpubReader({
     item.label.toLowerCase().includes(tocSearchQuery.toLowerCase().trim()),
   );
 
-  const themeClass =
-    theme === "crisp"
-      ? styles.ThemeCrisp
-      : theme === "sepia"
-        ? styles.ThemeSepia
-        : theme === "night"
-          ? styles.ThemeNight
-          : styles.ThemeParchment;
-
   return (
-    <div className={`${styles.ReaderRoot} ${themeClass}`}>
-      {/* ── Top Header Navigation Bar ── */}
-      <header
-        className={`${styles.Header} ${isZenMode ? styles.HeaderHidden : ""}`}
-      >
-        <div className={styles.HeaderLeft}>
-          {onBack && (
-            <button
-              type="button"
-              className={styles.IconButton}
-              onClick={onBack}
-              title="Return to Bookshelf"
-              aria-label="Return to Bookshelf"
-            >
-              <ArrowLeftIcon size={18} />
-            </button>
-          )}
-
-          <button
-            type="button"
-            className={`${styles.IconButton} ${
-              isSidebarOpen ? styles.IconButtonActive : ""
-            }`}
-            onClick={() => setIsSidebarOpen((v) => !v)}
-            title={isSidebarOpen ? "Hide Contents" : "Show Contents"}
-            aria-label="Toggle contents panel"
-          >
-            <MenuIcon size={18} />
-          </button>
-
-          <div className={styles.Divider} />
-
-          <div className={styles.BookTitleGroup}>
-            <span className={styles.BrandLabel} title={bookTitle}>{bookTitle}</span>
-            {bookAuthor && (
-              <>
-                <span style={{ opacity: 0.4, flexShrink: 0 }}>/</span>
-                <span className={styles.BookTitleText} title={bookAuthor}>{bookAuthor}</span>
-              </>
-            )}
-            {currentChapter && (
-              <>
-                <span style={{ opacity: 0.4, flexShrink: 0 }}>•</span>
-                <span className={styles.ChapterText} title={currentChapter}>{currentChapter}</span>
-              </>
-            )}
+    <ReaderShell
+      title={bookTitle}
+      author={bookAuthor || undefined}
+      chapterLabel={currentChapter || undefined}
+      onBack={onBack}
+      appearance={appearance}
+      onAppearanceChange={setAppearance}
+      sidebarWidth={300}
+      bookmarkTitle="Bookmark Current Page"
+      onToggleBookmark={handleToggleBookmark}
+      contentsTabLabel="Contents"
+      contentsPanel={
+        <>
+          <div className={styles.SidebarFilter}>
+            <input
+              type="search"
+              className={styles.SidebarFilterInput}
+              placeholder="Filter table of contents…"
+              value={tocSearchQuery}
+              onChange={(e) => setTocSearchQuery(e.target.value)}
+            />
           </div>
-        </div>
 
-        <div className={styles.HeaderRight}>
-          {/* Typography & Appearance Popover */}
-          <Popover.Root open={isAppearanceOpen} onOpenChange={setIsAppearanceOpen}>
-            <Popover.Trigger
-              className={`${styles.IconButton} ${
-                isAppearanceOpen ? styles.IconButtonActive : ""
-              }`}
-              title="Appearance & Typography"
-              aria-label="Appearance & Typography"
-            >
-              <TypeIcon size={18} />
-            </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Positioner
-                className={styles.PopoverPositioner}
-                sideOffset={8}
-                align="end"
-              >
-                <Popover.Popup className={`${styles.Popover} ${themeClass}`}>
-                  <div className={styles.PopoverTitle}>
-                    <Popover.Title render={<span />}>Reading Appearance</Popover.Title>
-                    <Popover.Close className={styles.IconButton} aria-label="Close settings">
-                      <XIcon size={14} />
-                    </Popover.Close>
+          <div className={styles.SidebarContent}>
+            {filteredToc.length > 0 ? (
+              filteredToc.map((item, idx) => {
+                const isActive = activeTocHref === item.href;
+                return (
+                  <div
+                    key={`${item.href}-${idx}`}
+                    className={`${styles.TocItem} ${isActive ? styles.TocItemActive : ""}`}
+                    onClick={() => handleJumpToHref(item.href)}
+                  >
+                    <span className={styles.TocLabel}>{item.label}</span>
                   </div>
-
-                  <ReadingAppearanceControls
-                    value={{
-                      theme,
-                      fontFamily,
-                      fontSize,
-                      lineHeight,
-                      isJustified,
-                      layoutFlow,
-                    }}
-                    onChange={(next) => {
-                      setTheme(next.theme);
-                      setFontFamily(next.fontFamily);
-                      setFontSize(next.fontSize);
-                      setLineHeight(next.lineHeight);
-                      setIsJustified(next.isJustified);
-                      setLayoutFlow(next.layoutFlow);
-                    }}
-                  />
-                </Popover.Popup>
-              </Popover.Positioner>
-            </Popover.Portal>
-          </Popover.Root>
-
-          {/* Bookmark toggle */}
-          <button
-            type="button"
-            className={styles.IconButton}
-            onClick={handleToggleBookmark}
-            title="Bookmark Current Page"
-            aria-label="Bookmark Current Page"
-          >
-            <BookmarkIcon size={18} />
-          </button>
-
-          {/* Zen Fullscreen mode */}
-          <button
-            type="button"
-            className={styles.IconButton}
-            onClick={() => setIsZenMode((v) => !v)}
-            title={isZenMode ? "Exit Zen Mode" : "Zen Fullscreen"}
-            aria-label="Toggle zen mode"
-          >
-            {isZenMode ? <Minimize2Icon size={18} /> : <Maximize2Icon size={18} />}
-          </button>
-        </div>
-      </header>
-
-      {/* ── Main Reader Body ── */}
-      <div className={styles.ReaderBody}>
-        {/* ── Collapsible Left Sidebar ── */}
-        <aside
-          className={`${styles.Sidebar} ${
-            !isSidebarOpen || isZenMode ? styles.SidebarClosed : ""
-          }`}
-        >
-          <div className={styles.SidebarHeader}>
-            <h3
-              style={{
-                fontSize: "0.95rem",
-                fontWeight: 600,
-                margin: 0,
-                color: "var(--reader-text)",
-              }}
-            >
-              {bookTitle}
-            </h3>
-            {bookAuthor && (
-              <p
-                style={{
-                  fontSize: "0.78rem",
-                  margin: "0.2rem 0 0",
-                  opacity: 0.7,
-                }}
-              >
-                {bookAuthor}
+                );
+              })
+            ) : (
+              <p className={styles.EmptyTocText}>
+                {tocSearchQuery
+                  ? "No chapters match your search."
+                  : "No table of contents found."}
               </p>
             )}
           </div>
-
-          <Tabs.Root
-            value={sidebarTab}
-            onValueChange={(val) => {
-              if (val === "contents" || val === "bookmarks" || val === "details") {
-                setSidebarTab(val);
-              }
-            }}
-            className={styles.SidebarTabsRoot}
-          >
-            <Tabs.List className={styles.SidebarTabs} aria-label="Reader panels">
-              <Tabs.Tab value="contents" className={styles.SidebarTabBtn}>
-                <span>Contents</span>
-              </Tabs.Tab>
-              <Tabs.Tab value="bookmarks" className={styles.SidebarTabBtn}>
-                <span>Marks ({bookmarks.length})</span>
-              </Tabs.Tab>
-              <Tabs.Tab value="details" className={styles.SidebarTabBtn}>
-                <span>Details</span>
-              </Tabs.Tab>
-            </Tabs.List>
-
-            <Tabs.Panel value="contents" className={styles.SidebarTabPanel}>
-              <div className={styles.SidebarFilter}>
-                <input
-                  type="search"
-                  className={styles.SidebarFilterInput}
-                  placeholder="Filter table of contents…"
-                  value={tocSearchQuery}
-                  onChange={(e) => setTocSearchQuery(e.target.value)}
-                />
-              </div>
-
-              <div className={styles.SidebarContent}>
-                {filteredToc.length > 0 ? (
-                  filteredToc.map((item, idx) => {
-                    const isActive = activeTocHref === item.href;
-                    return (
-                      <div
-                        key={`${item.href}-${idx}`}
-                        className={`${styles.TocItem} ${
-                          isActive ? styles.TocItemActive : ""
-                        }`}
-                        onClick={() => handleJumpToHref(item.href)}
-                      >
-                        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                          {item.label}
-                        </span>
-                      </div>
-                    );
-                  })
-                ) : (
-                  <p
-                    style={{
-                      padding: "1rem",
-                      fontSize: "0.8rem",
-                      opacity: 0.6,
-                      textAlign: "center",
-                    }}
-                  >
-                    {tocSearchQuery
-                      ? "No chapters match your search."
-                      : "No table of contents found."}
-                  </p>
-                )}
-              </div>
-            </Tabs.Panel>
-
-            <Tabs.Panel value="bookmarks" className={styles.SidebarTabPanel}>
-              <div className={styles.SidebarContent}>
-                {bookmarks.length > 0 ? (
-                  bookmarks.map((bm) => (
-                    <div
-                      key={bm.id}
-                      className={styles.BookmarkItem}
-                      onClick={() => handleJumpToBookmark(bm)}
-                    >
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: "0.82rem" }}>
-                          {bm.chapterTitle}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: "0.72rem",
-                            opacity: 0.65,
-                            marginTop: "0.2rem",
-                          }}
-                        >
-                          {bm.percentage}% read •{" "}
-                          {new Date(bm.createdAt).toLocaleDateString()}
-                        </div>
-                      </div>
-                      <BookMarkedIcon size={14} color="var(--reader-primary)" />
-                    </div>
-                  ))
-                ) : (
-                  <p
-                    style={{
-                      padding: "1.5rem 1rem",
-                      fontSize: "0.8rem",
-                      opacity: 0.6,
-                      textAlign: "center",
-                    }}
-                  >
-                    No bookmarks yet. Click the bookmark icon in the top bar to save
-                    your current spot.
-                  </p>
-                )}
-              </div>
-            </Tabs.Panel>
-
-            <Tabs.Panel value="details" className={styles.SidebarTabPanel}>
-              <div className={styles.SidebarContent} style={{ padding: "1rem" }}>
-                <div style={{ fontSize: "0.8rem", lineHeight: 1.6 }}>
-                  <p>
-                    <strong>Title:</strong> {bookTitle}
-                  </p>
-                  <p>
-                    <strong>Author:</strong> {bookAuthor || "Unknown"}
-                  </p>
-                  {viewRef.current?.book?.metadata?.language && (
-                    <p>
-                      <strong>Language:</strong>{" "}
-                      {viewRef.current.book.metadata.language}
-                    </p>
-                  )}
-                  {viewRef.current?.book?.metadata?.publisher && (
-                    <p>
-                      <strong>Publisher:</strong>{" "}
-                      {viewRef.current.book.metadata.publisher}
-                    </p>
-                  )}
-                  {viewRef.current?.book?.sections && (
-                    <p>
-                      <strong>Total Sections:</strong>{" "}
-                      {viewRef.current.book.sections.length}
-                    </p>
-                  )}
-                </div>
-              </div>
-            </Tabs.Panel>
-          </Tabs.Root>
-        </aside>
-
-        {/* ── Reading Stage / Canvas ── */}
-        <main className={styles.ReadingStage}>
-          {isLoading && (
-            <div className={styles.LoadingSpinner}>
-              <Loader2Icon size={36} className="animate-spin" />
-              <span style={{ fontSize: "0.9rem", fontWeight: 500 }}>
-                Loading EPUB with foliate-js…
-              </span>
-            </div>
+        </>
+      }
+      bookmarks={bookmarks}
+      bookmarksEmptyText="No bookmarks yet. Click the bookmark icon in the top bar to save your current spot."
+      bookmarkPercentSuffix="% read"
+      onSelectBookmark={(bm) => {
+        const full = bookmarks.find((b) => b.id === bm.id);
+        if (full) handleJumpToBookmark(full);
+      }}
+      detailsPanel={
+        <div className={styles.DetailsList}>
+          <p>
+            <strong>Title:</strong> {bookTitle}
+          </p>
+          <p>
+            <strong>Author:</strong> {bookAuthor || "Unknown"}
+          </p>
+          {viewRef.current?.book?.metadata?.language && (
+            <p>
+              <strong>Language:</strong> {viewRef.current.book.metadata.language}
+            </p>
           )}
+          {viewRef.current?.book?.metadata?.publisher && (
+            <p>
+              <strong>Publisher:</strong> {viewRef.current.book.metadata.publisher}
+            </p>
+          )}
+          {viewRef.current?.book?.sections && (
+            <p>
+              <strong>Total Sections:</strong> {viewRef.current.book.sections.length}
+            </p>
+          )}
+        </div>
+      }
+      onPrev={() => viewRef.current?.goLeft()}
+      onNext={() => viewRef.current?.goRight()}
+      prevTitle="Previous Page"
+      nextTitle="Next Page"
+      scrubberMin={0}
+      scrubberMax={1}
+      scrubberStep={0.001}
+      scrubberValue={progressFraction}
+      onScrubberChange={(val) => {
+        setProgressFraction(val);
+        viewRef.current?.goToFraction(val);
+      }}
+      progressPercent={Math.round(progressFraction * 100)}
+      locationLabel={locationLabel || undefined}
+      afterShell={
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".epub,application/epub+zip"
+          style={{ display: "none" }}
+          onChange={handleFileChange}
+        />
+      }
+    >
+      {isLoading && (
+        <div className={styles.LoadingSpinner}>
+          <Loader2Icon size={36} className="theia-spin" />
+          <span className={styles.LoadingLabel}>
+            Loading EPUB with foliate-js…
+          </span>
+        </div>
+      )}
 
-          {loadError && (
-            <div className={styles.DropzoneCard}>
-              <div className={styles.DropzoneTitle}>Could not open EPUB</div>
-              <p className={styles.DropzoneSubtitle}>{loadError}</p>
-              <button
-                type="button"
-                className={styles.PrimaryActionBtn}
+      {loadError && (
+        <div className={styles.DropzoneCard}>
+          <div className={styles.DropzoneTitle}>Could not open EPUB</div>
+          <p className={styles.DropzoneSubtitle}>{loadError}</p>
+          <Button
+            variant="primary"
+            size="lg"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <FileUpIcon size={16} />
+            <span>Choose Another EPUB File</span>
+          </Button>
+        </div>
+      )}
+
+      {!isLoading && !loadError && !isBookLoaded && (
+        /* Empty / Dropzone state when no book is loaded */
+        <div
+          className={`${styles.DropzoneRoot} ${
+            isDraggingOver ? styles.DropzoneActive : ""
+          }`}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+        >
+          <div className={styles.DropzoneCard}>
+            <div className={styles.DropzoneIconWrapper}>
+              <FileUpIcon size={32} />
+            </div>
+            <h2 className={styles.DropzoneTitle}>Open EPUB Book</h2>
+            <p className={styles.DropzoneSubtitle}>
+              Drag and drop any EPUB ebook file here, or choose a file from
+              your computer.
+            </p>
+            <div className={styles.DropzoneActions}>
+              <Button
+                variant="primary"
+                size="lg"
                 onClick={() => fileInputRef.current?.click()}
               >
                 <FileUpIcon size={16} />
-                <span>Choose Another EPUB File</span>
-              </button>
+                <span>Choose EPUB File</span>
+              </Button>
             </div>
-          )}
-
-          {!isLoading && !loadError && !isBookLoaded && (
-            /* Empty / Dropzone state when no book is loaded */
-            <div
-              className={`${styles.DropzoneRoot} ${
-                isDraggingOver ? styles.DropzoneActive : ""
-              }`}
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
-            >
-              <div className={styles.DropzoneCard}>
-                <div className={styles.DropzoneIconWrapper}>
-                  <FileUpIcon size={32} />
-                </div>
-                <h2 className={styles.DropzoneTitle}>Open EPUB Book</h2>
-                <p className={styles.DropzoneSubtitle}>
-                  Drag and drop any EPUB ebook file here, or choose a file from
-                  your computer.
-                </p>
-                <div className={styles.DropzoneActions}>
-                  <button
-                    type="button"
-                    className={styles.PrimaryActionBtn}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <FileUpIcon size={16} />
-                    <span>Choose EPUB File</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Foliate-view container */}
-          <div
-            className={styles.BookPaperContainer}
-            style={{
-              display: isBookLoaded && !isLoading ? "flex" : "none",
-            }}
-          >
-            {/* Left page turn button */}
-            <button
-              type="button"
-              className={styles.NavButtonLeft}
-              onClick={() => viewRef.current?.goLeft()}
-              title="Previous Page (Left Arrow)"
-              aria-label="Previous page"
-            >
-              <ChevronLeftIcon size={24} />
-            </button>
-
-            {/* Right page turn button */}
-            <button
-              type="button"
-              className={styles.NavButtonRight}
-              onClick={() => viewRef.current?.goRight()}
-              title="Next Page (Right Arrow)"
-              aria-label="Next page"
-            >
-              <ChevronRightIcon size={24} />
-            </button>
-
-            {/* Spine crease texture (only in 2-column paginated spread) */}
-            {layoutFlow === "paginated" && isTwoColumnSpread && (
-              <div className={styles.BookSpineCrease} />
-            )}
-
-            {/* Target container where <foliate-view> is appended */}
-            <div
-              ref={containerRef}
-              style={{ width: "100%", height: "100%", overflow: "hidden" }}
-            />
           </div>
-        </main>
-      </div>
+        </div>
+      )}
 
-      {/* ── Bottom Reading HUD / Scrubber ── */}
-      <footer
-        className={`${styles.Footer} ${isZenMode ? styles.FooterHidden : ""}`}
+      {/* Foliate-view container */}
+      <div
+        className={styles.BookPaperContainer}
+        style={{
+          display: isBookLoaded && !isLoading ? "flex" : "none",
+        }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-          <button
-            type="button"
-            className={styles.IconButton}
-            onClick={() => viewRef.current?.goLeft()}
-            title="Previous Page"
-            aria-label="Previous Page"
-          >
-            <ChevronLeftIcon size={18} />
-          </button>
-          <button
-            type="button"
-            className={styles.IconButton}
-            onClick={() => viewRef.current?.goRight()}
-            title="Next Page"
-            aria-label="Next Page"
-          >
-            <ChevronRightIcon size={18} />
-          </button>
-        </div>
+        {/* Left page turn button */}
+        <button
+          type="button"
+          className={styles.NavButtonLeft}
+          onClick={() => viewRef.current?.goLeft()}
+          title="Previous Page (Left Arrow)"
+          aria-label="Previous page"
+        >
+          <ChevronLeftIcon size={24} />
+        </button>
 
-        {/* Scrubber slider */}
-        <div className={styles.FooterSliderGroup}>
-          <Slider.Root
-            className={styles.ScrubberRoot}
-            min={0}
-            max={1}
-            step={0.001}
-            value={progressFraction}
-            onValueChange={(nextVal) => {
-              const val = Array.isArray(nextVal) ? nextVal[0] : nextVal;
-              if (typeof val === "number") {
-                setProgressFraction(val);
-                viewRef.current?.goToFraction(val);
-              }
-            }}
-          >
-            <Slider.Control className={styles.ScrubberControl}>
-              <Slider.Track className={styles.ScrubberTrack}>
-                <Slider.Indicator className={styles.ScrubberIndicator} />
-                <Slider.Thumb
-                  className={styles.ScrubberThumb}
-                  aria-label="Reading progress scrubber"
-                />
-              </Slider.Track>
-            </Slider.Control>
-          </Slider.Root>
-          <span className={styles.ProgressPercent}>
-            {Math.round(progressFraction * 100)}%
-          </span>
-        </div>
+        {/* Right page turn button */}
+        <button
+          type="button"
+          className={styles.NavButtonRight}
+          onClick={() => viewRef.current?.goRight()}
+          title="Next Page (Right Arrow)"
+          aria-label="Next page"
+        >
+          <ChevronRightIcon size={24} />
+        </button>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-          {locationLabel && (
-            <span className={styles.LocationLabel}>{locationLabel}</span>
-          )}
-        </div>
-      </footer>
+        {/* Spine crease texture (only in 2-column paginated spread) */}
+        {appearance.layoutFlow === "paginated" && isTwoColumnSpread && (
+          <div className={styles.BookSpineCrease} />
+        )}
 
-      {/* Hidden file input */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".epub,application/epub+zip"
-        style={{ display: "none" }}
-        onChange={handleFileChange}
-      />
-    </div>
+        {/* Target container where <foliate-view> is appended */}
+        <div
+          ref={containerRef}
+          style={{ width: "100%", height: "100%", overflow: "hidden" }}
+        />
+      </div>
+    </ReaderShell>
   );
 }

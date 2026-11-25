@@ -1,0 +1,130 @@
+.Base {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 0.25rem;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.Base:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.SizeSm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.SizeMd {
+  height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.SizeLg {
+  height: 36px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+
+/* ── Primary ── */
+.Primary {
+  border: none;
+  background-color: var(--btn-primary-bg, #8c4a32);
+  color: var(--btn-primary-fg, #ffffff);
+}
+
+.Primary:hover:not(:disabled) {
+  background-color: var(--btn-primary-hover, #763d28);
+}
+
+:global([data-theme="dark"]) .Primary,
+:global(.dark) .Primary {
+  background-color: var(--btn-primary-bg, #d47a5b);
+}
+
+:global([data-theme="dark"]) .Primary:hover:not(:disabled),
+:global(.dark) .Primary:hover:not(:disabled) {
+  background-color: var(--btn-primary-hover, #b86043);
+}
+
+/* ── Secondary ── */
+.Secondary {
+  border: 1px solid var(--btn-secondary-border, rgba(217, 194, 186, 0.7));
+  background: transparent;
+  color: var(--btn-secondary-fg, #24272a);
+}
+
+.Secondary:hover:not(:disabled) {
+  background-color: var(--btn-secondary-hover, rgba(134, 115, 109, 0.1));
+}
+
+:global([data-theme="dark"]) .Secondary,
+:global(.dark) .Secondary {
+  border-color: var(--btn-secondary-border, rgba(255, 255, 255, 0.16));
+  color: var(--btn-secondary-fg, #dcd7ce);
+}
+
+:global([data-theme="dark"]) .Secondary:hover:not(:disabled),
+:global(.dark) .Secondary:hover:not(:disabled) {
+  background-color: var(--btn-secondary-hover, rgba(255, 255, 255, 0.08));
+}
+
+/* ── Danger (Solid) ── */
+.Danger {
+  border: none;
+  background-color: #ba1a1a;
+  color: #ffffff;
+}
+
+.Danger:hover:not(:disabled) {
+  background-color: #93000a;
+}
+
+/* ── Danger (Outline) ── */
+.DangerOutline {
+  border: 1px solid rgba(186, 26, 26, 0.3);
+  background: transparent;
+  color: #ba1a1a;
+}
+
+.DangerOutline:hover:not(:disabled) {
+  background-color: rgba(186, 26, 26, 0.08);
+  border-color: #ba1a1a;
+}
+
+:global([data-theme="dark"]) .DangerOutline,
+:global(.dark) .DangerOutline {
+  border-color: rgba(249, 112, 102, 0.35);
+  color: #f97066;
+}
+
+:global([data-theme="dark"]) .DangerOutline:hover:not(:disabled),
+:global(.dark) .DangerOutline:hover:not(:disabled) {
+  background-color: rgba(249, 112, 102, 0.12);
+}
+
+/* ── Success ── */
+.Success {
+  border: none;
+  background-color: #5b7065;
+  color: #ffffff;
+}
+
+:global([data-theme="dark"]) .Success,
+:global(.dark) .Success {
+  background-color: #7e998b;
+  color: #141517;
+}

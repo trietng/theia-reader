@@ -1,9 +1,10 @@
-import { AlertDialog } from "@base-ui/react/alert-dialog";
-import { Dialog } from "@base-ui/react/dialog";
 import { Field } from "@base-ui/react/field";
 import { AppBar } from "@/components/app-bar.component";
 import { BookshelfContent } from "@/components/bookshelf-content.component";
+import { Button } from "@/components/button.component";
+import { EmptyState } from "@/components/empty-state.component";
 import { EpubReader } from "@/components/epub-reader.component";
+import { Modal } from "@/components/modal.component";
 import { SettingsDialog, type SettingsTab } from "@/components/settings-dialog.component";
 import { Sidebar } from "@/components/sidebar.component";
 import type {
@@ -23,7 +24,7 @@ import {
   storeBookFile,
 } from "@/utils/book-file-store";
 import { parseEpubMetadata } from "@/utils/parse-epub";
-import { BookMarkedIcon, BookOpenIcon, CheckIcon, GlobeIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { BookMarkedIcon, BookOpenIcon, CheckIcon, GlobeIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookshelfService,
@@ -807,285 +808,218 @@ export function MainScreen() {
             )
           ) : (
             /* No Tabs Open Empty State */
-            <div className={styles.NoTabsContainer}>
-              <div className={styles.NoTabsIconWrapper}>
-                <BookOpenIcon size={28} />
-              </div>
-              <h3 className={styles.NoTabsTitle}>No Tabs Open</h3>
-              <p className={styles.NoTabsDescription}>
-                Select any bookshelf from the sidebar or browse online public
-                domain sources to open a new tab.
-              </p>
-              <div className={styles.NoTabsActions}>
-                {shelves.length === 0 && (
-                  <button
-                    type="button"
-                    className={styles.PrimaryActionBtn}
-                    onClick={() => handleAddShelf("New Bookshelf")}
+            <EmptyState
+              variant="plain"
+              icon={<BookOpenIcon size={28} />}
+              title="No Tabs Open"
+              description="Select any bookshelf from the sidebar or browse online public domain sources to open a new tab."
+              actions={
+                <>
+                  {shelves.length === 0 && (
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      onClick={() => handleAddShelf("New Bookshelf")}
+                    >
+                      <PlusIcon size={14} />
+                      <span>Create Bookshelf</span>
+                    </Button>
+                  )}
+                  <Button
+                    variant="secondary"
+                    size="lg"
+                    onClick={() => handleOpenGeneralReader()}
                   >
-                    <PlusIcon size={14} />
-                    <span>Create Bookshelf</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={styles.SecondaryActionBtn}
-                  onClick={() => handleOpenGeneralReader()}
-                >
-                  <BookMarkedIcon size={14} />
-                  <span>Open EPUB Reader</span>
-                </button>
+                    <BookMarkedIcon size={14} />
+                    <span>Open EPUB Reader</span>
+                  </Button>
 
-                <button
-                  type="button"
-                  className={styles.SecondaryActionBtn}
-                  onClick={handleSelectBrowse}
-                >
-                  <GlobeIcon size={14} />
-                  <span>Browse Online</span>
-                </button>
-              </div>
-            </div>
+                  <Button
+                    variant="secondary"
+                    size="lg"
+                    onClick={handleSelectBrowse}
+                  >
+                    <GlobeIcon size={14} />
+                    <span>Browse Online</span>
+                  </Button>
+                </>
+              }
+            />
           )}
         </div>
       </div>
 
-      {/* ── Delete Bookshelf AlertDialog Confirmation ── */}
-      <AlertDialog.Root
+      {/* ── Delete Bookshelf Confirmation ── */}
+      <Modal
+        variant="alert"
+        size="sm"
         open={Boolean(deletingShelf)}
         onOpenChange={(open) => {
           if (!open) setDeletingShelf(null);
         }}
+        title="Remove Bookshelf"
+        description={
+          <>
+            Are you sure you want to remove the bookshelf{" "}
+            <strong>"{deletingShelf?.name}"</strong>?
+          </>
+        }
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setDeletingShelf(null)}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={handleConfirmDelete}>
+              <Trash2Icon size={14} />
+              <span>Delete Bookshelf</span>
+            </Button>
+          </>
+        }
       >
-        <AlertDialog.Portal>
-          <AlertDialog.Backdrop className={styles.ModalBackdrop} />
-          <AlertDialog.Popup className={styles.ModalContent}>
-            <div className={styles.ModalHeader}>
-              <AlertDialog.Title className={styles.ModalTitle}>
-                Remove Bookshelf
-              </AlertDialog.Title>
-              <AlertDialog.Close
-                className={styles.ModalCloseBtn}
-                aria-label="Close dialog"
-              >
-                <XIcon size={16} />
-              </AlertDialog.Close>
-            </div>
-            <div className={styles.ModalBody}>
-              <AlertDialog.Description className={styles.ModalMessage}>
-                Are you sure you want to remove the bookshelf{" "}
-                <strong>"{deletingShelf?.name}"</strong>?
-              </AlertDialog.Description>
-              <p className={styles.ModalMessage}>
-                {(deletingShelf?.books.length ?? 0) > 0
-                  ? `This shelf contains ${deletingShelf?.books.length} volume(s). The shelf and its open tabs will be closed.`
-                  : "This shelf is currently empty."}
-              </p>
-            </div>
-            <div className={styles.ModalFooter}>
-              <AlertDialog.Close className={styles.ModalCancelBtn}>
-                Cancel
-              </AlertDialog.Close>
-              <button
-                type="button"
-                className={styles.ModalDeleteBtn}
-                onClick={handleConfirmDelete}
-              >
-                <Trash2Icon size={14} />
-                <span>Delete Bookshelf</span>
-              </button>
-            </div>
-          </AlertDialog.Popup>
-        </AlertDialog.Portal>
-      </AlertDialog.Root>
+        <p className={styles.ModalMessage}>
+          {(deletingShelf?.books.length ?? 0) > 0
+            ? `This shelf contains ${deletingShelf?.books.length} volume(s). The shelf and its open tabs will be closed.`
+            : "This shelf is currently empty."}
+        </p>
+      </Modal>
 
       {/* ── Rename Bookshelf Dialog ── */}
-      <Dialog.Root
+      <Modal
+        size="sm"
         open={Boolean(renamingShelf)}
         onOpenChange={(open) => {
           if (!open) setRenamingShelf(null);
         }}
+        title="Rename Bookshelf"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleConfirmRename();
+        }}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRenamingShelf(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={!renameShelfName.trim()}
+            >
+              <CheckIcon size={14} />
+              <span>Save</span>
+            </Button>
+          </>
+        }
       >
-        <Dialog.Portal>
-          <Dialog.Backdrop className={styles.ModalBackdrop} />
-          <Dialog.Popup className={styles.ModalContent}>
-            <div className={styles.ModalHeader}>
-              <Dialog.Title className={styles.ModalTitle}>
-                Rename Bookshelf
-              </Dialog.Title>
-              <Dialog.Close
-                className={styles.ModalCloseBtn}
-                aria-label="Close dialog"
-              >
-                <XIcon size={16} />
-              </Dialog.Close>
-            </div>
-            <div className={styles.ModalBody}>
-              <Field.Root className={styles.FormGroup}>
-                <Field.Label className={styles.FormLabel}>
-                  Bookshelf Name
-                </Field.Label>
-                <Field.Control
-                  type="text"
-                  autoFocus
-                  className={styles.FormInput}
-                  placeholder="e.g. Currently Reading"
-                  value={renameShelfName}
-                  onChange={(e) => setRenameShelfName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleConfirmRename();
-                  }}
-                />
-              </Field.Root>
-            </div>
-            <div className={styles.ModalFooter}>
-              <Dialog.Close className={styles.ModalCancelBtn}>
-                Cancel
-              </Dialog.Close>
-              <button
-                type="button"
-                className={styles.ModalConfirmBtn}
-                onClick={handleConfirmRename}
-                disabled={!renameShelfName.trim()}
-              >
-                <CheckIcon size={14} />
-                <span>Save</span>
-              </button>
-            </div>
-          </Dialog.Popup>
-        </Dialog.Portal>
-      </Dialog.Root>
+        <Field.Root className={styles.FormGroup}>
+          <Field.Label className={styles.FormLabel}>Bookshelf Name</Field.Label>
+          <Field.Control
+            type="text"
+            autoFocus
+            className={styles.FormInput}
+            placeholder="e.g. Currently Reading"
+            value={renameShelfName}
+            onChange={(e) => setRenameShelfName(e.target.value)}
+          />
+        </Field.Root>
+      </Modal>
 
       {/* ── Edit Book Dialog ── */}
-      <Dialog.Root
+      <Modal
+        size="sm"
         open={Boolean(editingBook)}
         onOpenChange={(open) => {
           if (!open) setEditingBook(null);
         }}
+        title="Edit Book Details"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleConfirmEditBook();
+        }}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEditingBook(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={!editBookTitle.trim()}
+            >
+              <CheckIcon size={14} />
+              <span>Save</span>
+            </Button>
+          </>
+        }
       >
-        <Dialog.Portal>
-          <Dialog.Backdrop className={styles.ModalBackdrop} />
-          <Dialog.Popup className={styles.ModalContent}>
-            <div className={styles.ModalHeader}>
-              <Dialog.Title className={styles.ModalTitle}>
-                Edit Book Details
-              </Dialog.Title>
-              <Dialog.Close
-                className={styles.ModalCloseBtn}
-                aria-label="Close dialog"
-              >
-                <XIcon size={16} />
-              </Dialog.Close>
-            </div>
-            <div className={styles.ModalBody}>
-              <Field.Root className={styles.FormGroup}>
-                <Field.Label className={styles.FormLabel}>Title</Field.Label>
-                <Field.Control
-                  type="text"
-                  autoFocus
-                  className={styles.FormInput}
-                  value={editBookTitle}
-                  onChange={(e) => setEditBookTitle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleConfirmEditBook();
-                  }}
-                />
-              </Field.Root>
-              <Field.Root className={styles.FormGroup}>
-                <Field.Label className={styles.FormLabel}>Author</Field.Label>
-                <Field.Control
-                  type="text"
-                  className={styles.FormInput}
-                  value={editBookAuthor}
-                  onChange={(e) => setEditBookAuthor(e.target.value)}
-                />
-              </Field.Root>
-              <Field.Root className={styles.FormGroup}>
-                <Field.Label className={styles.FormLabel}>
-                  Tags (comma-separated)
-                </Field.Label>
-                <Field.Control
-                  type="text"
-                  className={styles.FormInput}
-                  placeholder="e.g. Fantasy, LitRPG"
-                  value={editBookTags}
-                  onChange={(e) => setEditBookTags(e.target.value)}
-                />
-              </Field.Root>
-              <Field.Root className={styles.FormGroup}>
-                <Field.Label className={styles.FormLabel}>
-                  Fallback Cover Color (Hex)
-                </Field.Label>
-                <Field.Control
-                  type="text"
-                  className={styles.FormInput}
-                  placeholder="#2b3a42"
-                  value={editBookCoverBg}
-                  onChange={(e) => setEditBookCoverBg(e.target.value)}
-                />
-              </Field.Root>
-            </div>
-            <div className={styles.ModalFooter}>
-              <Dialog.Close className={styles.ModalCancelBtn}>
-                Cancel
-              </Dialog.Close>
-              <button
-                type="button"
-                className={styles.ModalConfirmBtn}
-                onClick={handleConfirmEditBook}
-                disabled={!editBookTitle.trim()}
-              >
-                <CheckIcon size={14} />
-                <span>Save</span>
-              </button>
-            </div>
-          </Dialog.Popup>
-        </Dialog.Portal>
-      </Dialog.Root>
+        <Field.Root className={styles.FormGroup}>
+          <Field.Label className={styles.FormLabel}>Title</Field.Label>
+          <Field.Control
+            type="text"
+            autoFocus
+            className={styles.FormInput}
+            value={editBookTitle}
+            onChange={(e) => setEditBookTitle(e.target.value)}
+          />
+        </Field.Root>
+        <Field.Root className={styles.FormGroup}>
+          <Field.Label className={styles.FormLabel}>Author</Field.Label>
+          <Field.Control
+            type="text"
+            className={styles.FormInput}
+            value={editBookAuthor}
+            onChange={(e) => setEditBookAuthor(e.target.value)}
+          />
+        </Field.Root>
+        <Field.Root className={styles.FormGroup}>
+          <Field.Label className={styles.FormLabel}>Tags (comma-separated)</Field.Label>
+          <Field.Control
+            type="text"
+            className={styles.FormInput}
+            placeholder="e.g. Fantasy, LitRPG"
+            value={editBookTags}
+            onChange={(e) => setEditBookTags(e.target.value)}
+          />
+        </Field.Root>
+        <Field.Root className={styles.FormGroup}>
+          <Field.Label className={styles.FormLabel}>Fallback Cover Color (Hex)</Field.Label>
+          <Field.Control
+            type="text"
+            className={styles.FormInput}
+            placeholder="#2b3a42"
+            value={editBookCoverBg}
+            onChange={(e) => setEditBookCoverBg(e.target.value)}
+          />
+        </Field.Root>
+      </Modal>
 
-      {/* ── Remove Book AlertDialog Confirmation ── */}
-      <AlertDialog.Root
+      {/* ── Remove Book Confirmation ── */}
+      <Modal
+        variant="alert"
+        size="sm"
         open={Boolean(removingBook)}
         onOpenChange={(open) => {
           if (!open) setRemovingBook(null);
         }}
-      >
-        <AlertDialog.Portal>
-          <AlertDialog.Backdrop className={styles.ModalBackdrop} />
-          <AlertDialog.Popup className={styles.ModalContent}>
-            <div className={styles.ModalHeader}>
-              <AlertDialog.Title className={styles.ModalTitle}>
-                Remove Book
-              </AlertDialog.Title>
-              <AlertDialog.Close
-                className={styles.ModalCloseBtn}
-                aria-label="Close dialog"
-              >
-                <XIcon size={16} />
-              </AlertDialog.Close>
-            </div>
-            <div className={styles.ModalBody}>
-              <AlertDialog.Description className={styles.ModalMessage}>
-                Remove <strong>"{removingBook?.book.title}"</strong> from{" "}
-                <strong>"{removingBook?.shelf.name}"</strong>?
-              </AlertDialog.Description>
-            </div>
-            <div className={styles.ModalFooter}>
-              <AlertDialog.Close className={styles.ModalCancelBtn}>
-                Cancel
-              </AlertDialog.Close>
-              <button
-                type="button"
-                className={styles.ModalDeleteBtn}
-                onClick={handleConfirmRemoveBook}
-              >
-                <Trash2Icon size={14} />
-                <span>Remove</span>
-              </button>
-            </div>
-          </AlertDialog.Popup>
-        </AlertDialog.Portal>
-      </AlertDialog.Root>
+        title="Remove Book"
+        description={
+          <>
+            Remove <strong>"{removingBook?.book.title}"</strong> from{" "}
+            <strong>"{removingBook?.shelf.name}"</strong>?
+          </>
+        }
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRemovingBook(null)}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={handleConfirmRemoveBook}>
+              <Trash2Icon size={14} />
+              <span>Remove</span>
+            </Button>
+          </>
+        }
+      />
 
       {/* ── Settings Dialog ── */}
       <SettingsDialog

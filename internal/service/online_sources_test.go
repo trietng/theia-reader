@@ -434,7 +434,7 @@ func TestOnlineSourcesCLICommands(t *testing.T) {
 			}
 			return []byte(`[{"name":"Mother of Learning","path":"fiction/21220","cover":"https://example.com/cover.jpg"}]`), nil, nil
 		}
-		res, err := svc.BrowseOnlinePlugin("royalroad", true, 2)
+		res, err := svc.BrowseOnlinePlugin("royalroad", true, 2, nil)
 		if err != nil {
 			t.Fatalf("BrowseOnlinePlugin failed: %v", err)
 		}
@@ -443,16 +443,199 @@ func TestOnlineSourcesCLICommands(t *testing.T) {
 		}
 	})
 
-	t.Run("SearchOnlinePlugins", func(t *testing.T) {
+	t.Run("BrowseOnlinePluginWithFilters", func(t *testing.T) {
+		var capturedArgs []string
 		svc.runCLI = func(_ context.Context, _ string, _ string, args ...string) ([]byte, []byte, error) {
+			capturedArgs = args
+			return []byte(`[{"name":"Filtered Novel","path":"fiction/999","cover":""}]`), nil, nil
+		}
+		res, err := svc.BrowseOnlinePlugin("royalroad", false, 1, []OnlineFilterInput{
+			{Key: "status", Value: "COMPLETED"},
+			{Key: "genres", Value: "fantasy,-harem"},
+		})
+		if err != nil {
+			t.Fatalf("BrowseOnlinePlugin with filters failed: %v", err)
+		}
+		if len(res.Items) != 1 || res.Items[0].Name != "Filtered Novel" {
+			t.Fatalf("unexpected browse result: %+v", res)
+		}
+		foundStatus := false
+		foundGenres := false
+		for i := 0; i < len(capturedArgs)-1; i++ {
+			if capturedArgs[i] == "-f" && capturedArgs[i+1] == "status=COMPLETED" {
+				foundStatus = true
+			}
+			if capturedArgs[i] == "-f" && capturedArgs[i+1] == "genres=fantasy,-harem" {
+				foundGenres = true
+			}
+		}
+		if !foundStatus || !foundGenres {
+			t.Fatalf("expected -f filter args in %v", capturedArgs)
+		}
+	})
+
+	t.Run("GetOnlinePluginFilters", func(t *testing.T) {
+		svc.runCLI = func(_ context.Context, _ string, _ string, args ...string) ([]byte, []byte, error) {
+			return []byte(`{
+				"keyword":{"label":"Keyword","type":"Text","value":"dragon"},
+				"completed":{"label":"Completed Only","type":"Switch","value":true},
+				"sort":{"label":"Sort By","type":"Picker","value":"popular","options":[{"label":"Popular","value":"popular"},{"label":"Rating","value":"rating"}]},
+				"tags":{"label":"Tags","type":"Checkbox","value":["action"],"options":[{"label":"Action","value":"action"},{"label":"Sci-Fi","value":"scifi"}]},
+				"genres":{"label":"Genres","type":"XCheckbox","value":{"include":["fantasy"],"exclude":["harem"]},"options":[{"label":"Fantasy","value":"fantasy"},{"label":"Harem","value":"harem"}]}
+			}`), nil, nil
+		}
+		filters, err := svc.GetOnlinePluginFilters("royalroad")
+		if err != nil {
+			t.Fatalf("GetOnlinePluginFilters failed: %v", err)
+		}
+		if len(filters) != 5 {
+			t.Fatalf("expected 5 filters in declaration order, got %d: %+v", len(filters), filters)
+		}
+		if filters[0].Key != "keyword" || filters[0].DefaultText != "dragon" {
+			t.Fatalf("unexpected text filter: %+v", filters[0])
+		}
+		if filters[1].Key != "completed" || !filters[1].DefaultBool {
+			t.Fatalf("unexpected switch filter: %+v", filters[1])
+		}
+		if filters[2].Key != "sort" || filters[2].DefaultText != "popular" || len(filters[2].Options) != 2 {
+			t.Fatalf("unexpected picker filter: %+v", filters[2])
+		}
+		if filters[3].Key != "tags" || len(filters[3].DefaultList) != 1 || filters[3].DefaultList[0] != "action" {
+			t.Fatalf("unexpected checkbox filter: %+v", filters[3])
+		}
+		if filters[4].Key != "genres" || len(filters[4].DefaultInclude) != 1 || filters[4].DefaultInclude[0] != "fantasy" || len(filters[4].DefaultExclude) != 1 || filters[4].DefaultExclude[0] != "harem" {
+			t.Fatalf("unexpected xcheckbox filter: %+v", filters[4])
+		}
+
+		// Empty stdout (plugin has no filters) should return empty slice without error
+		svc.runCLI = func(_ context.Context, _ string, _ string, _ ...string) ([]byte, []byte, error) {
+			return []byte{}, []byte("Source has no filters"), nil
+		}
+		emptyFilters, err := svc.GetOnlinePluginFilters("simple")
+		if err != nil || len(emptyFilters) != 0 {
+			t.Fatalf("expected empty slice for plugin without filters, got %+v (err=%v)", emptyFilters, err)
+		}
+	})
+
+	t.Run("PluginRepos", func(t *testing.T) {
+		repos := []string{"https://example.com/default/plugins.min.json"}
+		svc.runCLI = func(_ context.Context, _ string, _ string, args ...string) ([]byte, []byte, error) {
+			for i, a := range args {
+				if a == "repo" && i+1 < len(args) {
+					switch args[i+1] {
+					case "list":
+						out := "["
+						for idx, r := range repos {
+							if idx > 0 {
+								out += ","
+							}
+							out += `"` + r + `"`
+						}
+						out += "]"
+						return []byte(out), nil, nil
+					case "add":
+						repos = append(repos, args[i+2])
+						return nil, nil, nil
+					case "remove":
+						target := args[i+2]
+						next := make([]string, 0, len(repos))
+						for _, r := range repos {
+							if r != target {
+								next = append(next, r)
+							}
+						}
+						repos = next
+						return nil, nil, nil
+					}
+				}
+			}
+			return nil, nil, errors.New("unexpected args")
+		}
+
+		if _, err := svc.AddOnlinePluginRepo("not-a-url"); err == nil {
+			t.Fatalf("expected validation error for invalid repo URL")
+		}
+		got, err := svc.AddOnlinePluginRepo("https://example.com/custom/plugins.min.json")
+		if err != nil || len(got) != 2 {
+			t.Fatalf("AddOnlinePluginRepo failed: %v (repos=%v)", err, got)
+		}
+		got, err = svc.RemoveOnlinePluginRepo("https://example.com/custom/plugins.min.json")
+		if err != nil || len(got) != 1 {
+			t.Fatalf("RemoveOnlinePluginRepo failed: %v (repos=%v)", err, got)
+		}
+	})
+
+	t.Run("ResolveOnlineNovelURL", func(t *testing.T) {
+		if _, err := svc.ResolveOnlineNovelURL("ftp://invalid", true); err == nil {
+			t.Fatalf("expected validation error for non-http URL")
+		}
+
+		var capturedArgs []string
+		svc.runCLI = func(_ context.Context, _ string, _ string, args ...string) ([]byte, []byte, error) {
+			capturedArgs = args
+			return []byte(`{
+				"name":"Mother of Learning",
+				"path":"fiction/21220",
+				"plugin":{"id":"royalroad","name":"Royal Road","version":"2.1.0"},
+				"url":"https://www.royalroad.com/fiction/21220",
+				"chapterCount":1,
+				"chapters":[{"name":"Chapter 1","path":"ch/1","chapterNumber":1}]
+			}`), nil, nil
+		}
+		detail, err := svc.ResolveOnlineNovelURL("https://www.royalroad.com/fiction/21220", true)
+		if err != nil {
+			t.Fatalf("ResolveOnlineNovelURL failed: %v", err)
+		}
+		if detail.PluginID != "royalroad" || detail.Path != "fiction/21220" || len(detail.Chapters) != 1 {
+			t.Fatalf("unexpected resolved detail: %+v", detail)
+		}
+		for _, a := range capturedArgs {
+			if a == "-p" {
+				t.Fatalf("expected no -p flag for URL resolution, got %v", capturedArgs)
+			}
+		}
+
+		// NEEDS_AUTH should infer pluginID from hint
+		svc.runCLI = func(_ context.Context, _ string, _ string, _ ...string) ([]byte, []byte, error) {
+			return []byte(`{"error":{"code":"NEEDS_AUTH","message":"Cloudflare blocked","hint":"A person has to run ` + "`lnreader auth novelfire`" + ` in a terminal to pass it"}}`), nil, errors.New("exit status 1")
+		}
+		authRes, err := svc.ResolveOnlineNovelURL("https://novelfire.net/book/foo", true)
+		if err != nil {
+			t.Fatalf("expected structured NEEDS_AUTH detail, got err=%v", err)
+		}
+		if authRes.ErrorCode != "NEEDS_AUTH" || authRes.PluginID != "novelfire" {
+			t.Fatalf("expected inferred pluginID 'novelfire', got %+v", authRes)
+		}
+	})
+
+	t.Run("SearchOnlinePlugins", func(t *testing.T) {
+		var capturedArgs []string
+		svc.runCLI = func(_ context.Context, _ string, _ string, args ...string) ([]byte, []byte, error) {
+			capturedArgs = args
 			return []byte(`[{"plugin":"royalroad","results":[{"name":"Mother of Learning","path":"fiction/21220","cover":""}]}]`), nil, nil
 		}
-		groups, err := svc.SearchOnlinePlugins("mother", "royalroad", "", 1, 10)
+		groups, err := svc.SearchOnlinePlugins("mother", "royalroad", 1, 10)
 		if err != nil {
 			t.Fatalf("SearchOnlinePlugins failed: %v", err)
 		}
 		if len(groups) != 1 || len(groups[0].Results) != 1 || groups[0].Results[0].PluginID != "royalroad" {
 			t.Fatalf("unexpected search groups: %+v", groups)
+		}
+		hasPluginFlag := false
+		for i := 0; i < len(capturedArgs); i++ {
+			if capturedArgs[i] == "--lang" {
+				t.Fatalf("unexpected --lang flag in args %v", capturedArgs)
+			}
+			if capturedArgs[i] == "-p" && i+1 < len(capturedArgs) && capturedArgs[i+1] == "royalroad" {
+				hasPluginFlag = true
+			}
+		}
+		if !hasPluginFlag {
+			t.Fatalf("expected -p royalroad in args %v", capturedArgs)
+		}
+
+		if _, err := svc.SearchOnlinePlugins("mother", "   ", 1, 10); err == nil {
+			t.Fatalf("expected error when pluginID is empty")
 		}
 	})
 
@@ -486,7 +669,7 @@ func TestOnlineSourcesCLICommands(t *testing.T) {
 		svc.runCLI = func(_ context.Context, _ string, _ string, _ ...string) ([]byte, []byte, error) {
 			return []byte(`{"error":{"code":"NEEDS_AUTH","message":"Cloudflare blocked request","hint":"Run lnreader auth royalroad"}}`), nil, errors.New("exit status 2")
 		}
-		browseRes, err := svc.BrowseOnlinePlugin("royalroad", false, 1)
+		browseRes, err := svc.BrowseOnlinePlugin("royalroad", false, 1, nil)
 		if err != nil {
 			t.Fatalf("expected structured browse error without Go error, got %v", err)
 		}
@@ -507,7 +690,7 @@ func TestOnlineSourcesCLICommands(t *testing.T) {
 		svc.runCLI = func(_ context.Context, _ string, _ string, _ ...string) ([]byte, []byte, error) {
 			return []byte(`[{"plugin":"royalroad","results":[],"error":"www.royalroad.com answered with a browser check (Cloudflare or similar)"}]`), nil, nil
 		}
-		groups, err := svc.SearchOnlinePlugins("mother", "royalroad", "", 1, 10)
+		groups, err := svc.SearchOnlinePlugins("mother", "royalroad", 1, 10)
 		if err != nil {
 			t.Fatalf("SearchOnlinePlugins failed: %v", err)
 		}

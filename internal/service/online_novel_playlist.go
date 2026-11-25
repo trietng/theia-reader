@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -101,6 +103,18 @@ type RefreshOnlineNovelCoverResult struct {
 // ClearStubbedChaptersResult reports how many locally cached stubbed chapters were cleared.
 type ClearStubbedChaptersResult struct {
 	ClearedCount int                 `json:"clearedCount"`
+	Playlist     OnlineNovelPlaylist `json:"playlist"`
+}
+
+// BatchCacheChaptersResult reports the outcome of caching a batch of chapters for offline reading.
+type BatchCacheChaptersResult struct {
+	CachedCount  int                 `json:"cachedCount"`
+	SkippedCount int                 `json:"skippedCount"`
+	FailedCount  int                 `json:"failedCount"`
+	FailedPaths  []string            `json:"failedPaths"`
+	ErrorCode    string              `json:"errorCode"`
+	Error        string              `json:"error"`
+	Hint         string              `json:"hint"`
 	Playlist     OnlineNovelPlaylist `json:"playlist"`
 }
 
@@ -899,6 +913,231 @@ func (s *OnlineSourcesService) ClearCachedStubbedChapters(bookID string) (ClearS
 		ClearedCount: cleared,
 		Playlist:     *pl,
 	}, nil
+}
+
+type cliReadRangeChapter struct {
+	Index   int    `json:"index"`
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Cached  bool   `json:"cached"`
+	Content string `json:"content"`
+	Error   *struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+		Hint    string `json:"hint"`
+	} `json:"error"`
+}
+
+type cliReadRangePayload struct {
+	Chapters []cliReadRangeChapter `json:"chapters"`
+}
+
+// CacheOnlineChaptersBatch fetches uncached chapters in chapterPaths using `@lnreader/cli read --from ... --to ...`
+// and stores them into local per-chapter JSON cache files, updating playlist.json.
+func (s *OnlineSourcesService) CacheOnlineChaptersBatch(bookID string, chapterPaths []string) (BatchCacheChaptersResult, error) {
+	mu := s.lockBook(bookID)
+	mu.Lock()
+	defer mu.Unlock()
+
+	novelDir, playlistPath, err := s.resolveNovelDirAndPlaylist(bookID)
+	if err != nil {
+		return BatchCacheChaptersResult{}, err
+	}
+	pl, err := loadPlaylistFile(novelDir, playlistPath)
+	if err != nil {
+		return BatchCacheChaptersResult{}, err
+	}
+
+	indexByPath := make(map[string]int, len(pl.Chapters))
+	strippedIndexByPath := make(map[string]int, len(pl.Chapters))
+	for i, ch := range pl.Chapters {
+		indexByPath[ch.Path] = i
+		stripped := strings.TrimLeft(ch.Path, "/")
+		if _, exists := strippedIndexByPath[stripped]; !exists {
+			strippedIndexByPath[stripped] = i
+		}
+	}
+
+	seenRequested := make(map[string]bool, len(chapterPaths))
+	targetIndices := make([]int, 0, len(chapterPaths))
+	targetSet := make(map[int]bool, len(chapterPaths))
+	skippedCount := 0
+
+	for _, rawPath := range chapterPaths {
+		p := strings.TrimSpace(rawPath)
+		if p == "" || seenRequested[p] {
+			continue
+		}
+		seenRequested[p] = true
+
+		idx, ok := indexByPath[p]
+		if !ok {
+			skippedCount++
+			continue
+		}
+		entry := &pl.Chapters[idx]
+		if entry.Stubbed || entry.Cached {
+			skippedCount++
+			continue
+		}
+		targetIndices = append(targetIndices, idx)
+		targetSet[idx] = true
+	}
+
+	res := BatchCacheChaptersResult{
+		SkippedCount: skippedCount,
+		FailedPaths:  []string{},
+	}
+
+	if len(targetIndices) == 0 {
+		res.Playlist = *pl
+		return res, nil
+	}
+
+	sort.Ints(targetIndices)
+
+	// Group into strictly contiguous playlist index runs so we never fetch unwanted gaps.
+	type indexRun struct {
+		start int
+		end   int
+	}
+	runs := make([]indexRun, 0, 4)
+	cur := indexRun{start: targetIndices[0], end: targetIndices[0]}
+	for _, idx := range targetIndices[1:] {
+		if idx == cur.end+1 {
+			cur.end = idx
+		} else {
+			runs = append(runs, cur)
+			cur = indexRun{start: idx, end: idx}
+		}
+	}
+	runs = append(runs, cur)
+
+	dirty := false
+	for _, run := range runs {
+		firstPath := pl.Chapters[run.start].Path
+		lastPath := pl.Chapters[run.end].Path
+		count := run.end - run.start + 1
+		timeout := time.Duration(45+count*15) * time.Second
+		if timeout > 10*time.Minute {
+			timeout = 10 * time.Minute
+		}
+
+		args := []string{
+			"read", "-p", pl.PluginID, pl.NovelPath,
+			"--from", "path:" + firstPath,
+			"--to", "path:" + lastPath,
+			"--format", "html",
+			"--json",
+		}
+		stdout, stderr, runErr := s.execLNReaderCLIRaw(timeout, args...)
+		trimmedOut := bytes.TrimSpace(stdout)
+
+		var payload cliReadRangePayload
+		parsedRange := false
+		if len(trimmedOut) > 0 {
+			if unmarshalErr := json.Unmarshal(trimmedOut, &payload); unmarshalErr == nil && payload.Chapters != nil {
+				parsedRange = true
+			}
+		}
+
+		if !parsedRange {
+			if runErr != nil {
+				cliErr := formatCLIError(stdout, stderr, runErr)
+				if ce, ok := extractCLIError(cliErr); ok {
+					res.ErrorCode = ce.Code
+					res.Error = ce.Message
+					res.Hint = ce.Hint
+					break
+				}
+				if dirty {
+					hydratePlaylistStats(novelDir, pl)
+					_ = writeJSONAtomic(playlistPath, pl)
+				}
+				return BatchCacheChaptersResult{}, cliErr
+			}
+			if dirty {
+				hydratePlaylistStats(novelDir, pl)
+				_ = writeJSONAtomic(playlistPath, pl)
+			}
+			return BatchCacheChaptersResult{}, errors.New("failed to parse batch chapter output")
+		}
+
+		now := time.Now().UnixMilli()
+		stopBatch := false
+		for _, ch := range payload.Chapters {
+			idx, ok := indexByPath[ch.Path]
+			if !ok {
+				idx, ok = strippedIndexByPath[strings.TrimLeft(ch.Path, "/")]
+			}
+			if !ok || !targetSet[idx] {
+				continue
+			}
+
+			entry := &pl.Chapters[idx]
+			if ch.Error != nil {
+				res.FailedCount++
+				res.FailedPaths = append(res.FailedPaths, entry.Path)
+				if ch.Error.Code == "CHAPTER_NOT_FOUND" {
+					entry.Stubbed = true
+					dirty = true
+				}
+				if ch.Error.Code == "NEEDS_AUTH" || ch.Error.Code == "BUDGET_EXCEEDED" {
+					res.ErrorCode = ch.Error.Code
+					res.Error = ch.Error.Message
+					res.Hint = ch.Error.Hint
+					stopBatch = true
+					break
+				}
+				continue
+			}
+
+			if entry.File == "" {
+				entry.File = chapterCacheRelPath(entry.Path)
+			}
+			chapterAbsPath, relErr := resolveWithinDir(novelDir, entry.File)
+			if relErr != nil {
+				res.FailedCount++
+				res.FailedPaths = append(res.FailedPaths, entry.Path)
+				continue
+			}
+
+			resolvedName := firstNonEmpty(ch.Name, entry.Name)
+			stored := storedChapterFile{
+				Name:          resolvedName,
+				Path:          entry.Path,
+				ChapterNumber: entry.ChapterNumber,
+				ReleaseTime:   entry.ReleaseTime,
+				ContentHTML:   ch.Content,
+				FetchedAt:     now,
+			}
+			if writeErr := writeJSONAtomic(chapterAbsPath, stored); writeErr != nil {
+				res.FailedCount++
+				res.FailedPaths = append(res.FailedPaths, entry.Path)
+				continue
+			}
+
+			entry.Name = resolvedName
+			entry.Cached = true
+			entry.Stubbed = false
+			entry.CachedAt = now
+			res.CachedCount++
+			dirty = true
+		}
+
+		if stopBatch {
+			break
+		}
+	}
+
+	hydratePlaylistStats(novelDir, pl)
+	if dirty {
+		if err := writeJSONAtomic(playlistPath, pl); err != nil {
+			return BatchCacheChaptersResult{}, err
+		}
+	}
+	res.Playlist = *pl
+	return res, nil
 }
 
 func firstNonEmpty(a, b string) string {

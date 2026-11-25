@@ -1,28 +1,11 @@
+import { coverBgFromKey } from "../components/bookshelf.types";
+
 export interface ParsedEpubMetadata {
   title: string;
   author: string;
   tags: string[];
   coverBlob: Blob | null;
   coverBg: string;
-}
-
-const COVER_PALETTES = [
-  "#72351f",
-  "#374b41",
-  "#5a4000",
-  "#5e2235",
-  "#2b3a42",
-  "#1c3b47",
-  "#6b2424",
-  "#4a3832",
-];
-
-function getCoverBgForTitle(title: string): string {
-  let hash = 0;
-  for (let i = 0; i < title.length; i++) {
-    hash = (hash * 31 + title.charCodeAt(i)) >>> 0;
-  }
-  return COVER_PALETTES[hash % COVER_PALETTES.length];
 }
 
 function extractStringValue(value: unknown): string {
@@ -140,7 +123,7 @@ export async function parseEpubMetadata(
       // ignore
     }
 
-    const coverBg = getCoverBgForTitle(title);
+    const coverBg = coverBgFromKey(title);
 
     return {
       title,
@@ -156,7 +139,7 @@ export async function parseEpubMetadata(
       author: "Unknown Author",
       tags: ["EPUB"],
       coverBlob: null,
-      coverBg: getCoverBgForTitle(cleanFallbackTitle),
+      coverBg: coverBgFromKey(cleanFallbackTitle),
     };
   }
 }

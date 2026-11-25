@@ -1,5 +1,3 @@
-import { Dialog } from "@base-ui/react/dialog";
-import { Switch } from "@base-ui/react/switch";
 import { Tabs } from "@base-ui/react/tabs";
 import { Dialogs, System } from "@wailsio/runtime";
 import {
@@ -11,9 +9,10 @@ import {
   GlobeIcon,
   HardDriveIcon,
   LoaderCircleIcon,
+  PlusIcon,
   RotateCcwIcon,
   SlidersHorizontalIcon,
-  XIcon,
+  Trash2Icon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -25,22 +24,17 @@ import {
   type NodeCheckResult,
 } from "../../bindings/theia/internal/service";
 import {
-  type FontFamily,
-  type LayoutFlow,
-  type ReaderTheme,
+  DEFAULT_READING_APPEARANCE,
+  normalizeReadingAppearance,
+} from "../hooks/use-reading-appearance";
+import { Button } from "./button.component";
+import { Modal } from "./modal.component";
+import {
   ReadingAppearanceControls,
   type ReadingAppearanceValue,
 } from "./reading-appearance-controls.component";
+import { ToggleSwitch } from "./toggle-switch.component";
 import styles from "./settings-dialog.module.css";
-
-const DEFAULT_APPEARANCE: ReadingAppearanceValue = {
-  theme: "parchment",
-  fontFamily: "Literata",
-  fontSize: 18,
-  lineHeight: 1.65,
-  isJustified: true,
-  layoutFlow: "paginated",
-};
 
 export type SettingsTab = "general" | "reading" | "online" | "storage";
 
@@ -60,7 +54,7 @@ export function SettingsDialog({
   initialTab = "general",
 }: SettingsDialogProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
-  const [appearance, setAppearance] = useState<ReadingAppearanceValue>(DEFAULT_APPEARANCE);
+  const [appearance, setAppearance] = useState<ReadingAppearanceValue>(DEFAULT_READING_APPEARANCE);
   const [configVersion, setConfigVersion] = useState("");
   const [paths, setPaths] = useState({
     configFile: "",
@@ -81,6 +75,11 @@ export function SettingsDialog({
   const [browserExecutablePath, setBrowserExecutablePath] = useState("");
   const [savedBrowserPath, setSavedBrowserPath] = useState("");
   const [browserPathError, setBrowserPathError] = useState("");
+  const [pluginRepos, setPluginRepos] = useState<string[]>([]);
+  const [isLoadingRepos, setIsLoadingRepos] = useState(false);
+  const [newRepoUrl, setNewRepoUrl] = useState("");
+  const [isSavingRepo, setIsSavingRepo] = useState(false);
+  const [repoError, setRepoError] = useState("");
   const checkSeqRef = useRef(0);
 
   let isWindows = false;
@@ -89,6 +88,23 @@ export function SettingsDialog({
   } catch {
     isWindows = typeof navigator !== "undefined" && navigator.userAgent.includes("Windows");
   }
+
+  const loadPluginRepos = useCallback(async (seq: number) => {
+    setIsLoadingRepos(true);
+    setRepoError("");
+    try {
+      const repos = await OnlineSourcesService.ListOnlinePluginRepos();
+      if (checkSeqRef.current !== seq) return;
+      setPluginRepos(repos ?? []);
+    } catch (err) {
+      if (checkSeqRef.current !== seq) return;
+      setRepoError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (checkSeqRef.current === seq) {
+        setIsLoadingRepos(false);
+      }
+    }
+  }, []);
 
   const runRuntimeChecks = useCallback(async () => {
     const seq = ++checkSeqRef.current;
@@ -109,6 +125,11 @@ export function SettingsDialog({
           const cliRes = await OnlineSourcesService.CheckLNReaderCLI();
           if (checkSeqRef.current !== seq) return;
           setCliCheck(cliRes);
+          if (cliRes.installed) {
+            void loadPluginRepos(seq);
+          } else {
+            setPluginRepos([]);
+          }
         } catch (err) {
           if (checkSeqRef.current !== seq) return;
           setCliCheck({
@@ -127,6 +148,7 @@ export function SettingsDialog({
         }
       } else {
         setCliCheck(null);
+        setPluginRepos([]);
         setIsCheckingCLI(false);
       }
     } catch (err) {
@@ -141,10 +163,11 @@ export function SettingsDialog({
         error: err instanceof Error ? err.message : String(err),
       });
       setCliCheck(null);
+      setPluginRepos([]);
       setIsCheckingNode(false);
       setIsCheckingCLI(false);
     }
-  }, []);
+  }, [loadPluginRepos]);
 
   useEffect(() => {
     if (!open) {
@@ -165,16 +188,8 @@ export function SettingsDialog({
       .then(([cfg, configFile, dbPath, booksDir, coversDir, lnreaderDir]) => {
         if (cancelled) return;
         setConfigVersion(cfg.version || "");
-        const ra = cfg.readingAppearance;
-        if (ra) {
-          setAppearance({
-            theme: (ra.theme as ReaderTheme) || "parchment",
-            fontFamily: (ra.fontFamily as FontFamily) || "Literata",
-            fontSize: ra.fontSize || 18,
-            lineHeight: ra.lineHeight || 1.65,
-            isJustified: Boolean(ra.isJustified),
-            layoutFlow: (ra.layoutFlow as LayoutFlow) || "paginated",
-          });
+        if (cfg.readingAppearance) {
+          setAppearance(normalizeReadingAppearance(cfg.readingAppearance, "paginated"));
         }
         setPaths({ configFile, dbPath, booksDir, coversDir, lnreaderDir });
         const nextBrowserPath = cfg.browserExecutablePath ?? "";
@@ -272,6 +287,9 @@ export function SettingsDialog({
           ? await OnlineSourcesService.InstallLNReaderCLI()
           : await OnlineSourcesService.UpdateLNReaderCLI();
       setCliCheck(res);
+      if (res.installed) {
+        void loadPluginRepos(checkSeqRef.current);
+      }
       if (action === "update" && res.installed) {
         setUpdateCheck({
           installed: true,
@@ -298,6 +316,36 @@ export function SettingsDialog({
     }
   };
 
+  const handleAddPluginRepo = async () => {
+    const trimmed = newRepoUrl.trim();
+    if (!trimmed || isSavingRepo) return;
+    setIsSavingRepo(true);
+    setRepoError("");
+    try {
+      const updated = await OnlineSourcesService.AddOnlinePluginRepo(trimmed);
+      setPluginRepos(updated ?? []);
+      setNewRepoUrl("");
+    } catch (err) {
+      setRepoError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsSavingRepo(false);
+    }
+  };
+
+  const handleRemovePluginRepo = async (repoUrl: string) => {
+    if (isSavingRepo) return;
+    setIsSavingRepo(true);
+    setRepoError("");
+    try {
+      const updated = await OnlineSourcesService.RemoveOnlinePluginRepo(repoUrl);
+      setPluginRepos(updated ?? []);
+    } catch (err) {
+      setRepoError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsSavingRepo(false);
+    }
+  };
+
   const nodeReady = Boolean(nodeCheck?.found && nodeCheck?.isSupported);
   const updateSummaryParts: string[] = [];
   if (updateCheck?.cliUpdateAvailable && updateCheck.latestVersion) {
@@ -313,18 +361,21 @@ export function SettingsDialog({
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className={styles.Backdrop} />
-        <Dialog.Popup className={styles.Popup}>
-          <div className={styles.Header}>
-            <Dialog.Title className={styles.Title}>Settings</Dialog.Title>
-            <Dialog.Close className={styles.CloseBtn} aria-label="Close settings">
-              <XIcon size={16} />
-            </Dialog.Close>
-          </div>
-
-          <Tabs.Root
+    <Modal
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Settings"
+      closeLabel="Close settings"
+      size="md"
+      noBodyPadding
+      popupClassName={styles.SettingsPopup}
+      footer={
+        <Button variant="primary" onClick={() => onOpenChange(false)}>
+          Done
+        </Button>
+      }
+    >
+      <Tabs.Root
             value={activeTab}
             onValueChange={(nextVal) => setActiveTab(nextVal as SettingsTab)}
             orientation="vertical"
@@ -367,14 +418,11 @@ export function SettingsDialog({
                       Switch workspace chrome between Light and Obsidian Velvet Dark.
                     </p>
                   </div>
-                  <Switch.Root
+                  <ToggleSwitch
                     checked={isDarkMode}
                     onCheckedChange={onDarkModeChange}
-                    className={styles.SwitchRoot}
-                    aria-label="Toggle dark mode"
-                  >
-                    <Switch.Thumb className={styles.SwitchThumb} />
-                  </Switch.Root>
+                    ariaLabel="Toggle dark mode"
+                  />
                 </div>
               </Tabs.Panel>
 
@@ -390,14 +438,14 @@ export function SettingsDialog({
                       Saved to config.json and inherited by newly imported books.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className={styles.ResetBtn}
-                    onClick={() => handleAppearanceChange(DEFAULT_APPEARANCE)}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => handleAppearanceChange(DEFAULT_READING_APPEARANCE)}
                   >
                     <RotateCcwIcon size={12} />
                     <span>Reset</span>
-                  </button>
+                  </Button>
                 </div>
 
                 <ReadingAppearanceControls
@@ -414,9 +462,9 @@ export function SettingsDialog({
                       Configure runtime dependencies required to browse and fetch online sources.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className={styles.ResetBtn}
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     onClick={() => void runRuntimeChecks()}
                     disabled={
                       isCheckingNode ||
@@ -428,7 +476,7 @@ export function SettingsDialog({
                   >
                     <RotateCcwIcon size={12} />
                     <span>Re-check</span>
-                  </button>
+                  </Button>
                 </div>
 
                 <div className={styles.RuntimeStack}>
@@ -443,7 +491,7 @@ export function SettingsDialog({
                       </div>
                       {isCheckingNode ? (
                         <span className={`${styles.StatusPill} ${styles.StatusMuted}`}>
-                          <LoaderCircleIcon size={12} className={styles.SpinIcon} />
+                          <LoaderCircleIcon size={12} className="theia-spin" />
                           <span>Checking</span>
                         </span>
                       ) : nodeReady ? (
@@ -501,7 +549,7 @@ export function SettingsDialog({
                         </span>
                       ) : isCheckingCLI ? (
                         <span className={`${styles.StatusPill} ${styles.StatusMuted}`}>
-                          <LoaderCircleIcon size={12} className={styles.SpinIcon} />
+                          <LoaderCircleIcon size={12} className="theia-spin" />
                           <span>Checking</span>
                         </span>
                       ) : cliCheck?.installed ? (
@@ -514,15 +562,15 @@ export function SettingsDialog({
                           </span>
                         </span>
                       ) : (
-                        <button
-                          type="button"
-                          className={styles.InstallBtn}
+                        <Button
+                          variant="primary"
+                          size="sm"
                           onClick={() => void handlePackageAction("install")}
                           disabled={isInstallingCLI || !nodeCheck?.npmPath}
                         >
                           {isInstallingCLI ? (
                             <>
-                              <LoaderCircleIcon size={13} className={styles.SpinIcon} />
+                              <LoaderCircleIcon size={13} className="theia-spin" />
                               <span>Installing…</span>
                             </>
                           ) : (
@@ -531,7 +579,7 @@ export function SettingsDialog({
                               <span>Install Packages</span>
                             </>
                           )}
-                        </button>
+                        </Button>
                       )}
                     </div>
 
@@ -562,9 +610,9 @@ export function SettingsDialog({
                             )}
                           </div>
                           <div className={styles.RuntimeActions}>
-                            <button
-                              type="button"
-                              className={styles.ResetBtn}
+                            <Button
+                              variant="secondary"
+                              size="sm"
                               onClick={() => void handleCheckLNReaderCLIUpdate()}
                               disabled={
                                 isCheckingUpdate || isUpdatingCLI || !nodeCheck?.npmPath
@@ -572,7 +620,7 @@ export function SettingsDialog({
                             >
                               {isCheckingUpdate ? (
                                 <>
-                                  <LoaderCircleIcon size={12} className={styles.SpinIcon} />
+                                  <LoaderCircleIcon size={12} className="theia-spin" />
                                   <span>Checking…</span>
                                 </>
                               ) : (
@@ -581,17 +629,17 @@ export function SettingsDialog({
                                   <span>Check for Updates</span>
                                 </>
                               )}
-                            </button>
+                            </Button>
                             {updateCheck?.updateAvailable && (
-                              <button
-                                type="button"
-                                className={styles.InstallBtn}
+                              <Button
+                                variant="primary"
+                                size="sm"
                                 onClick={() => void handlePackageAction("update")}
                                 disabled={isUpdatingCLI || !nodeCheck?.npmPath}
                               >
                                 {isUpdatingCLI ? (
                                   <>
-                                    <LoaderCircleIcon size={13} className={styles.SpinIcon} />
+                                    <LoaderCircleIcon size={13} className="theia-spin" />
                                     <span>Updating…</span>
                                   </>
                                 ) : (
@@ -600,7 +648,7 @@ export function SettingsDialog({
                                     <span>Update</span>
                                   </>
                                 )}
-                              </button>
+                              </Button>
                             )}
                           </div>
                         </div>
@@ -654,28 +702,105 @@ export function SettingsDialog({
                             }
                           }}
                         />
-                        <button
-                          type="button"
-                          className={styles.ResetBtn}
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           onClick={() => void handleBrowseBrowserExecutable()}
                         >
                           <FolderOpenIcon size={12} />
                           <span>Browse…</span>
-                        </button>
+                        </Button>
                         {browserExecutablePath.trim() !== "" && (
-                          <button
-                            type="button"
-                            className={styles.ResetBtn}
+                          <Button
+                            variant="secondary"
+                            size="sm"
                             onClick={() => void saveBrowserPath("")}
                           >
                             <span>Clear</span>
-                          </button>
+                          </Button>
                         )}
                       </div>
 
                       {browserPathError && (
                         <p className={styles.RuntimeError}>{browserPathError}</p>
                       )}
+                    </div>
+                  )}
+
+                  {/* Custom Plugin Repositories (only when both packages installed) */}
+                  {nodeReady && cliCheck?.installed && (
+                    <div className={styles.RuntimeCard}>
+                      <div className={styles.RuntimeCardHeader}>
+                        <div>
+                          <p className={styles.SettingRowTitle}>Plugin Repositories</p>
+                          <p className={styles.SettingRowSub}>
+                            Manage <code className={styles.InlineCode}>plugins.min.json</code> index
+                            URLs. Removing the last repository restores the default LNReader repo.
+                          </p>
+                        </div>
+                      </div>
+
+                      {isLoadingRepos ? (
+                        <p className={styles.RuntimeHint}>Loading repositories…</p>
+                      ) : pluginRepos.length > 0 ? (
+                        <div className={styles.RepoList}>
+                          {pluginRepos.map((repo) => (
+                            <div key={repo} className={styles.RepoRow}>
+                              <span className={styles.RepoUrl} title={repo}>
+                                {repo}
+                              </span>
+                              <button
+                                type="button"
+                                className={styles.RepoRemoveBtn}
+                                disabled={isSavingRepo}
+                                onClick={() => void handleRemovePluginRepo(repo)}
+                                title="Remove repository"
+                                aria-label={`Remove repository ${repo}`}
+                              >
+                                <Trash2Icon size={13} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className={styles.RuntimeHint}>No custom repositories configured.</p>
+                      )}
+
+                      <div className={styles.PathInputRow}>
+                        <input
+                          type="url"
+                          className={styles.PathInput}
+                          value={newRepoUrl}
+                          placeholder="https://…/plugins.min.json"
+                          aria-label="New plugin repository URL"
+                          disabled={isSavingRepo}
+                          onChange={(e) => {
+                            setNewRepoUrl(e.target.value);
+                            if (repoError) setRepoError("");
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void handleAddPluginRepo();
+                            }
+                          }}
+                        />
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={isSavingRepo || !newRepoUrl.trim()}
+                          onClick={() => void handleAddPluginRepo()}
+                        >
+                          {isSavingRepo ? (
+                            <LoaderCircleIcon size={12} className="theia-spin" />
+                          ) : (
+                            <PlusIcon size={12} />
+                          )}
+                          <span>Add</span>
+                        </Button>
+                      </div>
+
+                      {repoError && <p className={styles.RuntimeError}>{repoError}</p>}
                     </div>
                   )}
                 </div>
@@ -715,13 +840,7 @@ export function SettingsDialog({
                 </div>
               </Tabs.Panel>
             </div>
-          </Tabs.Root>
-
-          <div className={styles.Footer}>
-            <Dialog.Close className={styles.DoneBtn}>Done</Dialog.Close>
-          </div>
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+      </Tabs.Root>
+    </Modal>
   );
 }
