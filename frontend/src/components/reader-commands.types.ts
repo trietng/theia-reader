@@ -6,4 +6,6 @@ export interface ActiveReaderCommands {
   increaseFontSize: () => void;
   decreaseFontSize: () => void;
   resetFontSize: () => void;
+  isBookmarked?: boolean;
+  toggleBookmark?: () => void;
 }

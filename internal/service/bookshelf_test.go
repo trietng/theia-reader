@@ -1044,3 +1044,61 @@ func TestBookshelfService_RecentlyRead(t *testing.T) {
 		t.Errorf("expected 0 books after clear, got %d", len(recentAfterClear))
 	}
 }
+
+func TestBookshelfService_BookmarkNotes(t *testing.T) {
+	service, err := NewBookshelfServiceWithPath(":memory:")
+	if err != nil {
+		t.Fatalf("failed to create service: %v", err)
+	}
+	defer service.Close()
+
+	shelf, err := service.CreateBookshelf("Reading")
+	if err != nil {
+		t.Fatalf("failed to create shelf: %v", err)
+	}
+	book, err := service.AddBookToShelf(shelf.ID, Book{Title: "Dune", Author: "Frank Herbert"})
+	if err != nil {
+		t.Fatalf("failed to add book: %v", err)
+	}
+
+	bm, err := service.AddBookmark(Bookmark{
+		BookID:       book.ID,
+		CFI:          "epubcfi(/6/4!/4/2/1:0)",
+		ChapterTitle: "Chapter 1",
+		Note:         "  Litany against fear  ",
+		Percentage:   12,
+	})
+	if err != nil {
+		t.Fatalf("AddBookmark failed: %v", err)
+	}
+	if bm.Note != "Litany against fear" {
+		t.Errorf("expected trimmed note, got %q", bm.Note)
+	}
+
+	list, err := service.GetBookmarks(book.ID)
+	if err != nil || len(list) != 1 || list[0].Note != "Litany against fear" {
+		t.Fatalf("GetBookmarks did not return persisted note: list=%+v err=%v", list, err)
+	}
+
+	if err := service.UpdateBookmarkNote(bm.ID, "Key passage"); err != nil {
+		t.Fatalf("UpdateBookmarkNote failed: %v", err)
+	}
+	list2, err := service.GetBookmarks(book.ID)
+	if err != nil || len(list2) != 1 || list2[0].Note != "Key passage" {
+		t.Fatalf("expected updated note 'Key passage', got %+v err=%v", list2, err)
+	}
+
+	// Clearing note to empty string succeeds
+	if err := service.UpdateBookmarkNote(bm.ID, "   "); err != nil {
+		t.Fatalf("UpdateBookmarkNote clear failed: %v", err)
+	}
+	list3, err := service.GetBookmarks(book.ID)
+	if err != nil || len(list3) != 1 || list3[0].Note != "" {
+		t.Fatalf("expected cleared note '', got %+v err=%v", list3, err)
+	}
+
+	// Missing bookmark returns error
+	if err := service.UpdateBookmarkNote("missing-id", "test"); err == nil {
+		t.Fatalf("expected error updating non-existent bookmark, got nil")
+	}
+}

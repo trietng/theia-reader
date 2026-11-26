@@ -15,10 +15,8 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BookshelfService,
   OnlineSourcesService,
   TranslationService,
-  type Bookmark,
   type ChapterTranslationResult,
   type OnlineChapterContent,
   type OnlineNovelPlaylist,
@@ -58,8 +56,6 @@ import {
   type TranslationDisplayMode,
 } from "./reader-translation-control.component";
 import styles from "./online-novel-reader.module.css";
-
-const CHAPTER_BOOKMARK_PREFIX = "chapter:";
 
 export interface OnlineNovelReaderProps {
   book: Book;
@@ -528,21 +524,6 @@ export function OnlineNovelReader({
     [pluginLang, translationMode, translationResult?.translatedHtml],
   );
 
-  // Bookmarks
-  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
-
-  useEffect(() => {
-    let cancelled = false;
-    BookshelfService.GetBookmarks(book.id)
-      .then((list) => {
-        if (!cancelled) setBookmarks(list ?? []);
-      })
-      .catch((err) => console.warn("Could not load bookmarks:", err));
-    return () => {
-      cancelled = true;
-    };
-  }, [book.id]);
-
   const chapters = playlist?.chapters ?? [];
 
   const activeChapterIndex = useMemo(() => {
@@ -913,39 +894,6 @@ export function OnlineNovelReader({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [handlePrevChapter, handleNextChapter]);
 
-  const activeBookmarkCfi = activeChapterPath ? `${CHAPTER_BOOKMARK_PREFIX}${activeChapterPath}` : "";
-  const activeBookmark = bookmarks.find((b) => b.cfi === activeBookmarkCfi) ?? null;
-
-  const handleToggleBookmark = async () => {
-    if (!activeBookmarkCfi) return;
-    if (activeBookmark) {
-      try {
-        await BookshelfService.DeleteBookmark(activeBookmark.id);
-        setBookmarks((prev) => prev.filter((b) => b.id !== activeBookmark.id));
-      } catch (err) {
-        console.warn("Could not delete bookmark:", err);
-      }
-      return;
-    }
-    const pct =
-      chapters.length > 0 && activeChapterIndex >= 0
-        ? Math.round(((activeChapterIndex + 1) / chapters.length) * 100)
-        : 0;
-    try {
-      const saved = await BookshelfService.AddBookmark({
-        id: "",
-        bookId: book.id,
-        cfi: activeBookmarkCfi,
-        chapterTitle: activePlaylistEntry?.name || chapterData?.name || book.title,
-        percentage: pct,
-        createdAt: Date.now(),
-      });
-      if (saved) setBookmarks((prev) => [saved, ...prev]);
-    } catch (err) {
-      console.warn("Could not save bookmark:", err);
-    }
-  };
-
   const filteredChapters = useMemo(() => {
     const q = tocFilter.trim().toLowerCase();
     if (!q) return chapters;
@@ -1292,21 +1240,8 @@ export function OnlineNovelReader({
           )}
         </>
       }
-      isBookmarked={Boolean(activeBookmark)}
-      bookmarkDisabled={!activeChapterPath}
-      bookmarkTitle={activeBookmark ? "Remove Chapter Bookmark" : "Bookmark Current Chapter"}
-      onToggleBookmark={() => void handleToggleBookmark()}
       contentsTabLabel={`Contents (${chapters.length})`}
       contentsPanel={contentsPanel}
-      bookmarks={bookmarks}
-      bookmarksEmptyText="No bookmarks yet. Click the bookmark icon in the top bar to save your current chapter."
-      onSelectBookmark={(bm) => {
-        const full = bookmarks.find((b) => b.id === bm.id);
-        if (full && full.cfi.startsWith(CHAPTER_BOOKMARK_PREFIX)) {
-          const targetPath = full.cfi.slice(CHAPTER_BOOKMARK_PREFIX.length);
-          void openChapter(targetPath);
-        }
-      }}
       detailsPanel={detailsPanel}
       onPrev={handlePrevChapter}
       onNext={handleNextChapter}

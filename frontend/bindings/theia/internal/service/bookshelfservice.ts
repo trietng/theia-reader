@@ -274,3 +274,10 @@ export function UpdateBookReadingAppearance(bookID: string, appearance: $models.
 export function UpdateBookResourceLink(bookID: string, resourceLink: string): $CancellablePromise<void> {
     return $Call.ByID(4044609280, bookID, resourceLink);
 }
+
+/**
+ * UpdateBookmarkNote updates the user note attached to a bookmark.
+ */
+export function UpdateBookmarkNote(bookmarkID: string, note: string): $CancellablePromise<void> {
+    return $Call.ByID(2730475069, bookmarkID, note);
+}

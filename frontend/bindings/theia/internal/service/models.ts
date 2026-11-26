@@ -42,6 +42,7 @@ export interface Bookmark {
     "bookId": string;
     "cfi": string;
     "chapterTitle": string;
+    "note": string;
     "percentage": number;
     "createdAt": number;
 }

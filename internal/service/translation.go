@@ -536,7 +536,7 @@ func (s *TranslationService) DeleteManagedTranslationModel() (TranslationModelCh
 
 	s.engineMu.Lock()
 	isLoaded := s.loadedModelPath == managedPath && s.model != 0
-	s.engineMu.Unlock()
+	s.engineMu.Unlock()	
 	if isLoaded {
 		s.UnloadTranslationModel()
 	}

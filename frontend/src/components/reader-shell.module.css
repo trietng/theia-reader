@@ -341,14 +341,11 @@
 
 .SidebarTabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   border-bottom: 1px solid var(--reader-chrome-border);
   background-color: var(--reader-chrome-bg);
   flex-shrink: 0;
-}
-
-.SidebarTabsFour {
-  grid-template-columns: repeat(4, 1fr);
 }
 
 .SidebarTabBtn {
@@ -403,8 +400,8 @@
 
 .BookmarkItem {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  gap: 0.35rem;
   padding: 0.5rem 0.6rem;
   border-radius: 6px;
   font-size: 0.8rem;
@@ -412,21 +409,115 @@
   border: 1px solid var(--reader-chrome-border);
   margin-bottom: 0.4rem;
   background-color: var(--reader-surface-card);
+  transition: border-color 0.15s ease;
 }
 
 .BookmarkItem:hover {
   border-color: var(--reader-primary);
 }
 
+.BookmarkRowTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+
+.BookmarkInfo {
+  min-width: 0;
+  flex: 1;
+}
+
 .BookmarkTitle {
   font-weight: 600;
   font-size: 0.82rem;
+  word-break: break-word;
 }
 
 .BookmarkMeta {
   font-size: 0.72rem;
   opacity: 0.65;
   margin-top: 0.2rem;
+}
+
+.BookmarkNote {
+  margin: 0.15rem 0 0 0;
+  padding: 0.3rem 0.45rem;
+  border-left: 2px solid var(--reader-primary);
+  border-radius: 0 4px 4px 0;
+  background-color: var(--reader-surface-low);
+  font-family: "Literata", serif;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--reader-text);
+  opacity: 0.88;
+  word-break: break-word;
+}
+
+.BookmarkActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.BookmarkActionBtn {
+  background: transparent;
+  border: none;
+  color: var(--reader-muted);
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.65;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease,
+    opacity 0.12s ease;
+}
+
+.BookmarkItem:hover .BookmarkActionBtn,
+.BookmarkActionBtn:focus-visible {
+  opacity: 1;
+}
+
+.BookmarkActionBtn:hover {
+  background-color: rgba(134, 115, 109, 0.14);
+  color: var(--reader-text);
+}
+
+.BookmarkActionBtnDanger:hover {
+  background-color: rgba(186, 26, 26, 0.12);
+  color: #ba1a1a;
+}
+
+.BookmarkNoteForm {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.15rem;
+}
+
+.BookmarkNoteInput {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 0.45rem;
+  border-radius: 4px;
+  border: 1px solid var(--reader-primary);
+  background-color: var(--reader-surface-low);
+  color: var(--reader-text);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.76rem;
+  outline: none;
+}
+
+.BookmarkNoteInput::placeholder {
+  color: var(--reader-muted);
 }
 
 .DetailsPanel {

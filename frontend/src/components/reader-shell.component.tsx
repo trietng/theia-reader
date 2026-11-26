@@ -5,11 +5,14 @@ import {
   ArrowLeftIcon,
   BookMarkedIcon,
   BookmarkIcon,
+  CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   Maximize2Icon,
   MenuIcon,
   Minimize2Icon,
+  PencilIcon,
+  Trash2Icon,
   TypeIcon,
   XIcon,
 } from "lucide-react";
@@ -41,6 +44,7 @@ export type ReaderSidebarTab = "contents" | "bookmarks" | "details" | "search";
 export interface ReaderBookmarkItem {
   id: string;
   chapterTitle: string;
+  note?: string;
   percentage: number;
   createdAt: number;
 }
@@ -56,7 +60,7 @@ export interface ReaderShellProps {
   isBookmarked?: boolean;
   bookmarkDisabled?: boolean;
   bookmarkTitle?: string;
-  onToggleBookmark: () => void;
+  onToggleBookmark?: () => void;
   contentsTabLabel: ReactNode;
   contentsPanel: ReactNode;
   searchTabLabel?: ReactNode;
@@ -65,10 +69,12 @@ export interface ReaderShellProps {
   sidebarToggleSeq?: number;
   zenMode?: boolean;
   onZenModeChange?: (zen: boolean) => void;
-  bookmarks: ReaderBookmarkItem[];
-  bookmarksEmptyText: string;
+  bookmarks?: ReaderBookmarkItem[];
+  bookmarksEmptyText?: string;
   bookmarkPercentSuffix?: string;
-  onSelectBookmark: (bookmark: ReaderBookmarkItem) => void;
+  onSelectBookmark?: (bookmark: ReaderBookmarkItem) => void;
+  onDeleteBookmark?: (bookmark: ReaderBookmarkItem) => void;
+  onEditBookmarkNote?: (bookmark: ReaderBookmarkItem, note: string) => void;
   detailsPanel: ReactNode;
   children: ReactNode;
   onPrev: () => void;
@@ -110,10 +116,12 @@ export function ReaderShell({
   sidebarToggleSeq,
   zenMode,
   onZenModeChange,
-  bookmarks,
-  bookmarksEmptyText,
+  bookmarks = [],
+  bookmarksEmptyText = "No bookmarks yet.",
   bookmarkPercentSuffix = "%",
   onSelectBookmark,
+  onDeleteBookmark,
+  onEditBookmarkNote,
   detailsPanel,
   children,
   onPrev,
@@ -137,8 +145,11 @@ export function ReaderShell({
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<ReaderSidebarTab>("contents");
   const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
+  const [editingBookmarkId, setEditingBookmarkId] = useState<string | null>(null);
+  const [editingBookmarkNote, setEditingBookmarkNote] = useState("");
   const [internalZenMode, setInternalZenMode] = useState(false);
   const isZenMode = zenMode !== undefined ? zenMode : internalZenMode;
+  const bookmarksEnabled = Boolean(onToggleBookmark);
 
   const setIsZenMode = (next: boolean | ((prev: boolean) => boolean)) => {
     const resolved = typeof next === "function" ? next(isZenMode) : next;
@@ -282,16 +293,18 @@ export function ReaderShell({
             </Popover.Portal>
           </Popover.Root>
 
-          <button
-            type="button"
-            className={`${styles.IconButton} ${isBookmarked ? styles.IconButtonActive : ""}`}
-            onClick={onToggleBookmark}
-            disabled={bookmarkDisabled}
-            title={bookmarkTitle}
-            aria-label={bookmarkTitle}
-          >
-            <BookmarkIcon size={18} />
-          </button>
+          {bookmarksEnabled && (
+            <button
+              type="button"
+              className={`${styles.IconButton} ${isBookmarked ? styles.IconButtonActive : ""}`}
+              onClick={onToggleBookmark}
+              disabled={bookmarkDisabled}
+              title={bookmarkTitle}
+              aria-label={bookmarkTitle}
+            >
+              <BookmarkIcon size={18} />
+            </button>
+          )}
 
           <button
             type="button"
@@ -331,10 +344,7 @@ export function ReaderShell({
             }}
             className={styles.SidebarTabsRoot}
           >
-            <Tabs.List
-              className={`${styles.SidebarTabs} ${searchPanel ? styles.SidebarTabsFour : ""}`}
-              aria-label="Reader panels"
-            >
+            <Tabs.List className={styles.SidebarTabs} aria-label="Reader panels">
               <Tabs.Tab value="contents" className={styles.SidebarTabBtn}>
                 {contentsTabLabel}
               </Tabs.Tab>
@@ -343,9 +353,11 @@ export function ReaderShell({
                   {searchTabLabel}
                 </Tabs.Tab>
               )}
-              <Tabs.Tab value="bookmarks" className={styles.SidebarTabBtn}>
-                Marks ({bookmarks.length})
-              </Tabs.Tab>
+              {bookmarksEnabled && (
+                <Tabs.Tab value="bookmarks" className={styles.SidebarTabBtn}>
+                  Marks ({bookmarks.length})
+                </Tabs.Tab>
+              )}
               <Tabs.Tab value="details" className={styles.SidebarTabBtn}>
                 Details
               </Tabs.Tab>
@@ -361,31 +373,123 @@ export function ReaderShell({
               </Tabs.Panel>
             )}
 
-            <Tabs.Panel value="bookmarks" className={styles.SidebarTabPanel}>
-              <div className={styles.SidebarContent}>
-                {bookmarks.length > 0 ? (
-                  bookmarks.map((bm) => (
-                    <div
-                      key={bm.id}
-                      className={styles.BookmarkItem}
-                      onClick={() => onSelectBookmark(bm)}
-                    >
-                      <div>
-                        <div className={styles.BookmarkTitle}>{bm.chapterTitle}</div>
-                        <div className={styles.BookmarkMeta}>
-                          {bm.percentage}
-                          {bookmarkPercentSuffix} •{" "}
-                          {new Date(bm.createdAt).toLocaleDateString()}
+            {bookmarksEnabled && (
+              <Tabs.Panel value="bookmarks" className={styles.SidebarTabPanel}>
+                <div className={styles.SidebarContent}>
+                  {bookmarks.length > 0 ? (
+                    bookmarks.map((bm) => {
+                      const isEditing = editingBookmarkId === bm.id;
+                      return (
+                        <div
+                          key={bm.id}
+                          className={styles.BookmarkItem}
+                          onClick={() => {
+                            if (!isEditing) onSelectBookmark?.(bm);
+                          }}
+                        >
+                          <div className={styles.BookmarkRowTop}>
+                            <div className={styles.BookmarkInfo}>
+                              <div className={styles.BookmarkTitle}>{bm.chapterTitle}</div>
+                              <div className={styles.BookmarkMeta}>
+                                {bm.percentage}
+                                {bookmarkPercentSuffix} •{" "}
+                                {new Date(bm.createdAt).toLocaleDateString()}
+                              </div>
+                            </div>
+                            <div className={styles.BookmarkActions}>
+                              {onEditBookmarkNote && (
+                                <button
+                                  type="button"
+                                  className={styles.BookmarkActionBtn}
+                                  title={bm.note ? "Edit bookmark note" : "Add bookmark note"}
+                                  aria-label={bm.note ? "Edit bookmark note" : "Add bookmark note"}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setEditingBookmarkId(bm.id);
+                                    setEditingBookmarkNote(bm.note ?? "");
+                                  }}
+                                >
+                                  <PencilIcon size={13} />
+                                </button>
+                              )}
+                              {onDeleteBookmark && (
+                                <button
+                                  type="button"
+                                  className={`${styles.BookmarkActionBtn} ${styles.BookmarkActionBtnDanger}`}
+                                  title="Delete bookmark"
+                                  aria-label="Delete bookmark"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (editingBookmarkId === bm.id) {
+                                      setEditingBookmarkId(null);
+                                    }
+                                    onDeleteBookmark(bm);
+                                  }}
+                                >
+                                  <Trash2Icon size={13} />
+                                </button>
+                              )}
+                              {!onEditBookmarkNote && !onDeleteBookmark && (
+                                <BookMarkedIcon size={14} color="var(--reader-primary)" />
+                              )}
+                            </div>
+                          </div>
+
+                          {isEditing ? (
+                            <form
+                              className={styles.BookmarkNoteForm}
+                              onClick={(e) => e.stopPropagation()}
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                onEditBookmarkNote?.(bm, editingBookmarkNote);
+                                setEditingBookmarkId(null);
+                              }}
+                            >
+                              <input
+                                type="text"
+                                autoFocus
+                                className={styles.BookmarkNoteInput}
+                                placeholder="Add a short note…"
+                                aria-label="Bookmark note"
+                                value={editingBookmarkNote}
+                                onChange={(e) => setEditingBookmarkNote(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Escape") {
+                                    e.stopPropagation();
+                                    setEditingBookmarkId(null);
+                                  }
+                                }}
+                              />
+                              <button
+                                type="submit"
+                                className={styles.BookmarkActionBtn}
+                                title="Save note"
+                                aria-label="Save note"
+                              >
+                                <CheckIcon size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.BookmarkActionBtn}
+                                title="Cancel"
+                                aria-label="Cancel editing note"
+                                onClick={() => setEditingBookmarkId(null)}
+                              >
+                                <XIcon size={13} />
+                              </button>
+                            </form>
+                          ) : (
+                            bm.note && <p className={styles.BookmarkNote}>{bm.note}</p>
+                          )}
                         </div>
-                      </div>
-                      <BookMarkedIcon size={14} color="var(--reader-primary)" />
-                    </div>
-                  ))
-                ) : (
-                  <p className={styles.SidebarEmptyText}>{bookmarksEmptyText}</p>
-                )}
-              </div>
-            </Tabs.Panel>
+                      );
+                    })
+                  ) : (
+                    <p className={styles.SidebarEmptyText}>{bookmarksEmptyText}</p>
+                  )}
+                </div>
+              </Tabs.Panel>
+            )}
 
             <Tabs.Panel value="details" className={styles.SidebarTabPanel}>
               <div className={styles.DetailsPanel}>{detailsPanel}</div>

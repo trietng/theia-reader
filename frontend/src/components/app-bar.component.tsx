@@ -219,6 +219,9 @@ export function AppBar({
       } else if (key === "b" && e.shiftKey && onSelectBrowse) {
         e.preventDefault();
         onSelectBrowse();
+      } else if (key === "d" && !e.shiftKey && activeReaderCommands?.toggleBookmark) {
+        e.preventDefault();
+        activeReaderCommands.toggleBookmark();
       } else if (key === "d" && e.shiftKey && onOpenDictionary) {
         e.preventDefault();
         onOpenDictionary();
@@ -560,6 +563,23 @@ export function AppBar({
                     </span>
                     <span className={styles.MenuShortcut}>{hint("find")}</span>
                   </Menu.Item>
+
+                  <Menu.CheckboxItem
+                    className={styles.MenuItem}
+                    checked={Boolean(activeReaderCommands?.isBookmarked)}
+                    disabled={!activeReaderCommands?.toggleBookmark}
+                    onCheckedChange={() => activeReaderCommands?.toggleBookmark?.()}
+                  >
+                    <span className={styles.MenuItemLabel}>
+                      <span className={styles.MenuCheckSlot}>
+                        <Menu.CheckboxItemIndicator>
+                          <CheckIcon size={13} />
+                        </Menu.CheckboxItemIndicator>
+                      </span>
+                      <span className={styles.MenuItemText}>Bookmark Current Page</span>
+                    </span>
+                    <span className={styles.MenuShortcut}>{hint("bookmark")}</span>
+                  </Menu.CheckboxItem>
 
                   <Menu.Separator className={styles.MenuSeparator} />
 

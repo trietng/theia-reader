@@ -23,16 +23,16 @@ type TranslationBlock struct {
 }
 
 var chineseTargetNames = map[string]string{
-	"chinese":             "中文",
-	"simplified chinese":  "中文",
-	"zh":                  "中文",
-	"中文":                  "中文",
+	"chinese": "中文",
+	"simplified chinese": "中文",
+	"zh": "中文",
+	"中文": "中文",
 	"traditional chinese": "繁体中文",
-	"zh-tr":               "繁体中文",
-	"繁体中文":                "繁体中文",
-	"cantonese":           "粤语",
-	"yue":                 "粤语",
-	"粤语":                  "粤语",
+	"zh-tr": "繁体中文",
+	"繁体中文": "繁体中文",
+	"cantonese": "粤语",
+	"yue": "粤语",
+	"粤语": "粤语",
 }
 
 // FormatHyMT3Prompt formats a translation instruction matching Tencent's official Hy-MT3 prompt templates.
@@ -47,9 +47,16 @@ func FormatHyMT3Prompt(sourceText string, targetLang string) string {
 	return "Translate the following text into " + lang + ". Note that you should only output the translated result without any additional explanation:\n\n" + sourceText
 }
 
+const (
+	// Hunyuan / Hy-MT3 special tokens intentionally use U+FF5C (fullwidth vertical line)
+	// and U+2581 (lower one-eighth block) in the GGUF tokenizer vocabulary.
+	hyMT3ChatPrefix = "<\uff5chy_begin\u2581of\u2581sentence\uff5c><\uff5chy_User\uff5c>"
+	hyMT3ChatSuffix = "<\uff5chy_Assistant\uff5c>"
+)
+
 // WrapHyMT3ChatPrompt wraps a user prompt with the verified Hy-MT3-1.8B-GGUF chat_template tokens (no system prompt).
 func WrapHyMT3ChatPrompt(userPrompt string) string {
-	return "<｜hy_begin▁of▁sentence｜><｜hy_User｜>" + userPrompt + "<｜hy_Assistant｜>"
+	return hyMT3ChatPrefix + userPrompt + hyMT3ChatSuffix
 }
 
 // SanitizeLangSlug converts a target language display name into a filesystem-safe directory slug.
@@ -409,7 +416,12 @@ func RenderTranslatedBlocksHTML(blocks []TranslationBlock, bilingual bool) strin
 			if blk.OriginalHTML != "" {
 				b.WriteString(blk.OriginalHTML)
 			} else {
-				b.WriteString("<" + tag + ">" + formatEscapedLines(blk.OriginalText) + "</" + tag + ">")
+				b.WriteString("<")
+				b.WriteString(tag)
+				b.WriteString(">")
+				b.WriteString(formatEscapedLines(blk.OriginalText))
+				b.WriteString("</")
+				b.WriteString(tag);b.WriteString(">")
 			}
 			b.WriteByte('\n')
 			continue
@@ -417,11 +429,30 @@ func RenderTranslatedBlocksHTML(blocks []TranslationBlock, bilingual bool) strin
 
 		if bilingual {
 			b.WriteString(`<div class="theia-bilingual-pair">`)
-			b.WriteString(`<` + tag + ` class="theia-bilingual-orig">` + formatEscapedLines(blk.OriginalText) + `</` + tag + `>`)
-			b.WriteString(`<` + tag + ` class="theia-bilingual-tr">` + formatEscapedLines(tr) + `</` + tag + `>`)
+			b.WriteString(`<`)
+			b.WriteString(tag)
+			b.WriteString(` class="theia-bilingual-orig">`)
+			b.WriteString(formatEscapedLines(blk.OriginalText))
+			b.WriteString(`</`)
+			b.WriteString(tag)
+			b.WriteString(`>`)
+			b.WriteString(`<`)
+			b.WriteString(tag)
+			b.WriteString(` class="theia-bilingual-tr">`)
+			b.WriteString(formatEscapedLines(tr))
+			b.WriteString(`</`)
+			b.WriteString(tag)
+			b.WriteString(`>`)
 			b.WriteString("</div>\n")
 		} else {
-			b.WriteString(`<` + tag + `>` + formatEscapedLines(tr) + `</` + tag + `>` + "\n")
+			b.WriteString(`<`)
+			b.WriteString(tag)
+			b.WriteString(`>`)
+			b.WriteString(formatEscapedLines(tr))
+			b.WriteString(`</`)
+			b.WriteString(tag)
+			b.WriteString(`>`)
+			b.WriteString("\n")
 		}
 	}
 	return b.String()

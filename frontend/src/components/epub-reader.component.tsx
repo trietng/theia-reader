@@ -130,6 +130,7 @@ export interface Bookmark {
   id: string;
   cfi: string;
   chapterTitle: string;
+  note?: string;
   percentage: number;
   createdAt: number;
 }
@@ -171,6 +172,7 @@ export function EpubReader({
   const [bookTitle, setBookTitle] = useState(book?.title || "Folio Reader");
   const [bookAuthor, setBookAuthor] = useState(book?.author || "");
   const [currentChapter, setCurrentChapter] = useState("");
+  const [currentCfi, setCurrentCfi] = useState("");
   const [progressFraction, setProgressFraction] = useState(
     book ? book.progress / 100 : 0,
   );
@@ -200,27 +202,7 @@ export function EpubReader({
   const [isZenMode, setIsZenMode] = useState(false);
   const onRegisterReaderCommandsRef = useRef(onRegisterReaderCommands);
   onRegisterReaderCommandsRef.current = onRegisterReaderCommands;
-
-  useEffect(() => {
-    onRegisterReaderCommandsRef.current?.({
-      isZenMode,
-      toggleZenMode: () => setIsZenMode((v) => !v),
-      toggleContentsSidebar: () => setSidebarToggleSeq((s) => s + 1),
-      openFind: () => openSearchSidebarRef.current(),
-      increaseFontSize: () => {
-        const cur = appearanceRef.current;
-        setAppearance({ ...cur, fontSize: Math.min(28, cur.fontSize + 1) });
-      },
-      decreaseFontSize: () => {
-        const cur = appearanceRef.current;
-        setAppearance({ ...cur, fontSize: Math.max(13, cur.fontSize - 1) });
-      },
-      resetFontSize: () => {
-        const cur = appearanceRef.current;
-        setAppearance({ ...cur, fontSize: DEFAULT_READING_APPEARANCE.fontSize });
-      },
-    });
-  }, [isZenMode, setAppearance]);
+  const toggleBookmarkRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     return () => {
@@ -734,6 +716,7 @@ export function EpubReader({
       setActiveSearchHitIndex(-1);
       setIsSearchingBook(false);
       setContextMenu(null);
+      setCurrentCfi("");
       activeIframeDocsRef.current.clear();
 
       try {
@@ -863,6 +846,10 @@ export function EpubReader({
         view.addEventListener("relocate", ((e: CustomEvent) => {
           const detail = e.detail;
           if (!detail) return;
+
+          if (typeof detail.cfi === "string") {
+            setCurrentCfi(detail.cfi);
+          }
 
           if (typeof detail.fraction === "number") {
             setProgressFraction(detail.fraction);
@@ -1101,6 +1088,34 @@ export function EpubReader({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isBookLoaded, openSearchSidebar]);
 
+  const activeBookmark = currentCfi
+    ? (bookmarks.find((b) => b.cfi === currentCfi) ?? null)
+    : null;
+  const isCurrentPageBookmarked = Boolean(activeBookmark);
+
+  useEffect(() => {
+    onRegisterReaderCommandsRef.current?.({
+      isZenMode,
+      toggleZenMode: () => setIsZenMode((v) => !v),
+      toggleContentsSidebar: () => setSidebarToggleSeq((s) => s + 1),
+      openFind: () => openSearchSidebarRef.current(),
+      increaseFontSize: () => {
+        const cur = appearanceRef.current;
+        setAppearance({ ...cur, fontSize: Math.min(28, cur.fontSize + 1) });
+      },
+      decreaseFontSize: () => {
+        const cur = appearanceRef.current;
+        setAppearance({ ...cur, fontSize: Math.max(13, cur.fontSize - 1) });
+      },
+      resetFontSize: () => {
+        const cur = appearanceRef.current;
+        setAppearance({ ...cur, fontSize: DEFAULT_READING_APPEARANCE.fontSize });
+      },
+      isBookmarked: isCurrentPageBookmarked,
+      toggleBookmark: () => toggleBookmarkRef.current(),
+    });
+  }, [isZenMode, isCurrentPageBookmarked, setAppearance]);
+
   // Add / toggle bookmark at current CFI
   const handleToggleBookmark = async () => {
     if (!viewRef.current || !viewRef.current.lastLocation) return;
@@ -1110,15 +1125,7 @@ export function EpubReader({
 
     const existing = bookmarks.find((b) => b.cfi === cfi);
     if (existing) {
-      if (book?.id) {
-        try {
-          await BookshelfService.DeleteBookmark(existing.id);
-        } catch (err) {
-          console.warn("Could not delete bookmark:", err);
-          return;
-        }
-      }
-      setBookmarks((prev) => prev.filter((b) => b.id !== existing.id));
+      await handleDeleteBookmark(existing);
       return;
     }
 
@@ -1132,6 +1139,7 @@ export function EpubReader({
           bookId: book.id,
           cfi,
           chapterTitle,
+          note: "",
           percentage,
           createdAt: Date.now(),
         });
@@ -1148,10 +1156,41 @@ export function EpubReader({
       id: `bm-${Date.now()}`,
       cfi,
       chapterTitle,
+      note: "",
       percentage,
       createdAt: Date.now(),
     };
     setBookmarks((prev) => [newBm, ...prev]);
+  };
+  toggleBookmarkRef.current = () => {
+    void handleToggleBookmark();
+  };
+
+  const handleDeleteBookmark = async (target: { id: string }) => {
+    if (book?.id) {
+      try {
+        await BookshelfService.DeleteBookmark(target.id);
+      } catch (err) {
+        console.warn("Could not delete bookmark:", err);
+        return;
+      }
+    }
+    setBookmarks((prev) => prev.filter((b) => b.id !== target.id));
+  };
+
+  const handleEditBookmarkNote = async (target: { id: string }, rawNote: string) => {
+    const trimmed = rawNote.trim();
+    if (book?.id) {
+      try {
+        await BookshelfService.UpdateBookmarkNote(target.id, trimmed);
+      } catch (err) {
+        console.warn("Could not update bookmark note:", err);
+        return;
+      }
+    }
+    setBookmarks((prev) =>
+      prev.map((b) => (b.id === target.id ? { ...b, note: trimmed } : b)),
+    );
   };
 
   // Jump to Table of Contents section
@@ -1257,8 +1296,10 @@ export function EpubReader({
       sidebarToggleSeq={sidebarToggleSeq}
       zenMode={isZenMode}
       onZenModeChange={setIsZenMode}
-      bookmarkTitle="Bookmark Current Page"
-      onToggleBookmark={handleToggleBookmark}
+      isBookmarked={isCurrentPageBookmarked}
+      bookmarkDisabled={!isBookLoaded || !currentCfi}
+      bookmarkTitle={isCurrentPageBookmarked ? "Remove Page Bookmark" : "Bookmark Current Page"}
+      onToggleBookmark={() => void handleToggleBookmark()}
       contentsTabLabel="Contents"
       searchTabLabel={
         flatSearchHits.length > 0 ? `Search (${flatSearchHits.length})` : "Search"
@@ -1438,6 +1479,8 @@ export function EpubReader({
         const full = bookmarks.find((b) => b.id === bm.id);
         if (full) handleJumpToBookmark(full);
       }}
+      onDeleteBookmark={(bm) => void handleDeleteBookmark(bm)}
+      onEditBookmarkNote={(bm, note) => void handleEditBookmarkNote(bm, note)}
       detailsPanel={
         <div className={styles.DetailsList}>
           <p>

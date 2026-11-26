@@ -73,6 +73,7 @@ type Bookmark struct {
 	BookID       string `json:"bookId"`
 	CFI          string `json:"cfi"`
 	ChapterTitle string `json:"chapterTitle"`
+	Note         string `json:"note"`
 	Percentage   int    `json:"percentage"`
 	CreatedAt    int64  `json:"createdAt"`
 }
@@ -249,6 +250,7 @@ func (s *BookshelfService) initDB() error {
 		book_id TEXT NOT NULL,
 		cfi TEXT NOT NULL,
 		chapter_title TEXT NOT NULL DEFAULT '',
+		note TEXT NOT NULL DEFAULT '',
 		percentage INTEGER NOT NULL DEFAULT 0,
 		created_at INTEGER NOT NULL,
 		UNIQUE(book_id, cfi),
@@ -1483,7 +1485,7 @@ func (s *BookshelfService) GetBookmarks(bookID string) ([]Bookmark, error) {
 	defer s.mu.RUnlock()
 
 	rows, err := s.db.Query(`
-		SELECT id, book_id, cfi, chapter_title, percentage, created_at
+		SELECT id, book_id, cfi, chapter_title, note, percentage, created_at
 		FROM bookmarks
 		WHERE book_id = ?
 		ORDER BY created_at DESC
@@ -1496,7 +1498,7 @@ func (s *BookshelfService) GetBookmarks(bookID string) ([]Bookmark, error) {
 	bookmarks := []Bookmark{}
 	for rows.Next() {
 		var bm Bookmark
-		if err := rows.Scan(&bm.ID, &bm.BookID, &bm.CFI, &bm.ChapterTitle, &bm.Percentage, &bm.CreatedAt); err != nil {
+		if err := rows.Scan(&bm.ID, &bm.BookID, &bm.CFI, &bm.ChapterTitle, &bm.Note, &bm.Percentage, &bm.CreatedAt); err != nil {
 			return nil, fmt.Errorf("failed to scan bookmark: %w", err)
 		}
 		bookmarks = append(bookmarks, bm)
@@ -1520,6 +1522,7 @@ func (s *BookshelfService) AddBookmark(bm Bookmark) (*Bookmark, error) {
 	if bm.ID == "" {
 		bm.ID = ksuid.New().String()
 	}
+	bm.Note = strings.TrimSpace(bm.Note)
 	if bm.Percentage < 0 {
 		bm.Percentage = 0
 	} else if bm.Percentage > 100 {
@@ -1533,14 +1536,39 @@ func (s *BookshelfService) AddBookmark(bm Bookmark) (*Bookmark, error) {
 	defer s.mu.Unlock()
 
 	_, err := s.db.Exec(`
-		INSERT INTO bookmarks (id, book_id, cfi, chapter_title, percentage, created_at)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`, bm.ID, bm.BookID, bm.CFI, bm.ChapterTitle, bm.Percentage, bm.CreatedAt)
+		INSERT INTO bookmarks (id, book_id, cfi, chapter_title, note, percentage, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+	`, bm.ID, bm.BookID, bm.CFI, bm.ChapterTitle, bm.Note, bm.Percentage, bm.CreatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("failed to insert bookmark: %w", err)
 	}
 
 	return &bm, nil
+}
+
+// UpdateBookmarkNote updates the user note attached to a bookmark.
+func (s *BookshelfService) UpdateBookmarkNote(bookmarkID string, note string) error {
+	if strings.TrimSpace(bookmarkID) == "" {
+		return errors.New("bookmark id cannot be empty")
+	}
+	trimmedNote := strings.TrimSpace(note)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	res, err := s.db.Exec("UPDATE bookmarks SET note = ? WHERE id = ?", trimmedNote, bookmarkID)
+	if err != nil {
+		return fmt.Errorf("failed to update bookmark note: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return fmt.Errorf("bookmark with id %q not found", bookmarkID)
+	}
+
+	return nil
 }
 
 // DeleteBookmark removes a bookmark by its ID.

@@ -74,7 +74,7 @@ func TestTranslationPromptsAndWrapper(t *testing.T) {
 	}
 
 	wrapped := WrapHyMT3ChatPrompt(enPrompt)
-	if !strings.HasPrefix(wrapped, "<｜hy_begin▁of▁sentence｜><｜hy_User｜>") || !strings.HasSuffix(wrapped, "<｜hy_Assistant｜>") {
+	if !strings.HasPrefix(wrapped, "<\uff5chy_begin\u2581of\u2581sentence\uff5c><\uff5chy_User\uff5c>") || !strings.HasSuffix(wrapped, "<\uff5chy_Assistant\uff5c>") {
 		t.Fatalf("unexpected wrapped chat prompt: %q", wrapped)
 	}
 }

@@ -14,6 +14,7 @@ export type ShortcutId =
   | "reloadLibrary"
   | "exit"
   | "find"
+  | "bookmark"
   | "zenMode"
   | "exitZenMode"
   | "fontIncrease"
@@ -73,6 +74,8 @@ export function getShortcutHint(id: ShortcutId, isMac: boolean): string {
       return isMac ? "⌘Q" : "Alt+F4";
     case "find":
       return `${mod}F`;
+    case "bookmark":
+      return `${mod}D`;
     case "zenMode":
       return `${shift}F11`;
     case "exitZenMode":
@@ -122,6 +125,7 @@ export function getShortcutGroups(isMac: boolean): ShortcutGroup[] {
       title: "Reader",
       items: [
         { id: "find", label: "Find in Book / Chapter", keys: [mod, "F"] },
+        { id: "bookmark", label: "Bookmark Current Page (EPUB)", keys: [mod, "D"] },
         { id: "zenMode", label: "Toggle Zen Reading Mode", keys: [shift, "F11"] },
         { id: "exitZenMode", label: "Exit Zen Mode", keys: ["Esc"] },
         { id: "fontIncrease", label: "Increase Font Size", keys: [mod, "+"] },
@@ -154,7 +158,7 @@ export function isForwardedAppShortcut(e: KeyboardEvent): boolean {
   if (key === "n" && e.shiftKey) return true;
   if (key === "w" && !e.shiftKey) return true;
   if (key === "b") return true; // Ctrl+B and Ctrl+Shift+B
-  if (key === "d" && e.shiftKey) return true;
+  if (key === "d") return true; // Ctrl+D (Bookmark) and Ctrl+Shift+D (Dictionary)
   if (key === "r" && e.shiftKey) return true;
   if ((e.key === "/" || e.key === "?") && !e.shiftKey) return true;
   if (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "0") return true;
