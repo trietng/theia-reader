@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -894,7 +895,28 @@ func (s *OnlineSourcesService) execLNReaderCLIRaw(timeout time.Duration, subArgs
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
+	subCmd := ""
+	if len(subArgs) > 0 {
+		subCmd = subArgs[0]
+		if len(subArgs) > 1 && !strings.HasPrefix(subArgs[1], "-") {
+			subCmd += " " + subArgs[1]
+		}
+	}
+	started := time.Now()
 	stdout, stderr, err := s.runCLI(ctx, nodeRes.ExecutablePath, cliPath, fullArgs...)
+	elapsed := time.Since(started).Round(time.Millisecond)
+	if err != nil {
+		slog.Default().With("component", "online").Warn("lnreader cli failed",
+			"cmd", subCmd,
+			"duration", elapsed.String(),
+			"err", err,
+		)
+	} else {
+		slog.Default().With("component", "online").Debug("lnreader cli ok",
+			"cmd", subCmd,
+			"duration", elapsed.String(),
+		)
+	}
 	return stdout, stderr, err
 }
 
@@ -1495,6 +1517,8 @@ func (s *OnlineSourcesService) AuthenticateOnlinePlugin(pluginID string) OnlineA
 	if id == "" {
 		return OnlineAuthResult{Success: false, Error: "pluginID is required"}
 	}
+
+	slog.Default().With("component", "online").Info("starting browser authentication for plugin", "pluginId", id)
 
 	if !s.authMu.TryLock() {
 		return OnlineAuthResult{Success: false, Error: "another browser verification window is already open"}

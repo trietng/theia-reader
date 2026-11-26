@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -162,6 +163,7 @@ func NewBookshelfServiceWithPathAndConfig(dbPath string, configService *ConfigSe
 		return nil, fmt.Errorf("failed to initialize database schema: %w", err)
 	}
 
+	slog.Default().With("component", "bookshelf").Info("bookshelf database initialized", "dbPath", dbPath)
 	return service, nil
 }
 

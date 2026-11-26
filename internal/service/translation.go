@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -422,6 +423,9 @@ func (s *TranslationService) InstallTranslationRuntime(backend string) (Translat
 	// Unload any active model before modifying shared libraries.
 	s.UnloadTranslationModel()
 
+	trLog := slog.Default().With("component", "translation")
+	trLog.Info("installing llama.cpp runtime", "backend", normBackend, "libDir", s.libDir)
+
 	// Persist selected backend in config.
 	if s.configService != nil {
 		cfg := s.currentConfig()
@@ -439,6 +443,7 @@ func (s *TranslationService) InstallTranslationRuntime(backend string) (Translat
 	}
 
 	if err != nil {
+		trLog.Error("failed to install llama.cpp runtime", "backend", normBackend, "err", err)
 		s.emit(EventTranslationDownloadProgress, TranslationDownloadProgress{
 			Kind:   "runtime",
 			Active: false,
@@ -449,6 +454,7 @@ func (s *TranslationService) InstallTranslationRuntime(backend string) (Translat
 		return res, err
 	}
 
+	trLog.Info("llama.cpp runtime installed", "backend", normBackend)
 	s.emit(EventTranslationDownloadProgress, TranslationDownloadProgress{
 		Kind:    "runtime",
 		Active:  false,
@@ -479,6 +485,8 @@ func (s *TranslationService) DownloadTranslationModel() (TranslationModelCheckRe
 	}()
 
 	destPath := filepath.Join(s.modelsDir, DefaultManagedModelName)
+	trLog := slog.Default().With("component", "translation")
+	trLog.Info("downloading managed translation model", "model", DefaultManagedModelName, "dest", destPath)
 
 	var err error
 	if s.downloadModelFn != nil {
@@ -497,6 +505,7 @@ func (s *TranslationService) DownloadTranslationModel() (TranslationModelCheckRe
 	}
 
 	if err != nil {
+		trLog.Error("managed translation model download failed", "model", DefaultManagedModelName, "err", err)
 		s.emit(EventTranslationDownloadProgress, TranslationDownloadProgress{
 			Kind:   "model",
 			Active: false,
@@ -507,6 +516,7 @@ func (s *TranslationService) DownloadTranslationModel() (TranslationModelCheckRe
 		return res, err
 	}
 
+	trLog.Info("managed translation model downloaded", "model", DefaultManagedModelName)
 	s.emit(EventTranslationDownloadProgress, TranslationDownloadProgress{
 		Kind:       "model",
 		Active:     false,
@@ -582,6 +592,7 @@ func (s *TranslationService) unloadEngineLocked() bool {
 	s.engineMu.Unlock()
 
 	if hadModel {
+		slog.Default().With("component", "translation").Info("unloaded translation model from memory")
 		s.emit(EventTranslationModelState, TranslationModelStateEvent{Loaded: false})
 	}
 	return hadModel
@@ -729,6 +740,12 @@ func (s *TranslationService) ensureEngineLoadedLocked(status TranslationStatusRe
 	s.loadedArch = strings.ToLower(strings.TrimSpace(arch))
 	s.engineMu.Unlock()
 
+	slog.Default().With("component", "translation").Info("loaded translation model",
+		"model", filepath.Base(targetModelPath),
+		"backend", targetBackend,
+		"ctxSize", targetCtxSize,
+		"arch", s.loadedArch,
+	)
 	s.emit(EventTranslationModelState, TranslationModelStateEvent{Loaded: true})
 	return nil
 }

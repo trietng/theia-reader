@@ -34,6 +34,12 @@ import {
   normalizeReadingAppearance,
 } from "../hooks/use-reading-appearance";
 import {
+  LOG_LEVEL_OPTIONS,
+  logger,
+  normalizeLogLevel,
+  type LogLevelName,
+} from "../utils/logger";
+import {
   normalizeWebSearchEngine,
   WEB_SEARCH_ENGINES,
   type WebSearchEngine,
@@ -96,6 +102,7 @@ export function SettingsDialog({
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [appearance, setAppearance] = useState<ReadingAppearanceValue>(DEFAULT_READING_APPEARANCE);
   const [webSearchEngine, setWebSearchEngine] = useState<WebSearchEngine>("google");
+  const [logLevel, setLogLevel] = useState<LogLevelName>("info");
   const [configVersion, setConfigVersion] = useState("");
   const [paths, setPaths] = useState({
     configFile: "",
@@ -104,6 +111,7 @@ export function SettingsDialog({
     coversDir: "",
     lnreaderDir: "",
     translationDir: "",
+    logsDir: "",
   });
   const [nodeCheck, setNodeCheck] = useState<NodeCheckResult | null>(null);
   const [isCheckingNode, setIsCheckingNode] = useState(false);
@@ -284,27 +292,29 @@ export function SettingsDialog({
     Promise.all([
       ConfigService.GetConfigData(),
       ConfigService.GetConfigFilePath(),
+      ConfigService.GetLogsDir(),
       BookshelfService.GetDBPath(),
       BookshelfService.GetBooksDir(),
       BookshelfService.GetCoversDir(),
       OnlineSourcesService.GetLNReaderDir(),
       TranslationService.GetTranslationDir(),
     ])
-      .then(([cfg, configFile, dbPath, booksDir, coversDir, lnreaderDir, translationDir]) => {
+      .then(([cfg, configFile, logsDir, dbPath, booksDir, coversDir, lnreaderDir, translationDir]) => {
         if (cancelled) return;
         setConfigVersion(cfg.version || "");
         if (cfg.readingAppearance) {
           setAppearance(normalizeReadingAppearance(cfg.readingAppearance, "paginated"));
         }
         setWebSearchEngine(normalizeWebSearchEngine(cfg.webSearchEngine));
-        setPaths({ configFile, dbPath, booksDir, coversDir, lnreaderDir, translationDir });
+        setLogLevel(normalizeLogLevel(cfg.logLevel));
+        setPaths({ configFile, dbPath, booksDir, coversDir, lnreaderDir, translationDir, logsDir });
         const nextBrowserPath = cfg.browserExecutablePath ?? "";
         setBrowserExecutablePath(nextBrowserPath);
         setSavedBrowserPath(nextBrowserPath);
         setBrowserPathError("");
       })
       .catch((err) => {
-        console.warn("Failed to load settings:", err);
+        logger.warn("settings", "Failed to load settings", err);
       });
 
     void runRuntimeChecks();
@@ -319,14 +329,21 @@ export function SettingsDialog({
   const handleAppearanceChange = (next: ReadingAppearanceValue) => {
     setAppearance(next);
     ConfigService.SetReadingAppearance(next).catch((err) => {
-      console.warn("Failed to save default reading appearance:", err);
+      logger.warn("settings", "Failed to save default reading appearance", err);
     });
   };
 
   const handleWebSearchEngineChange = (next: WebSearchEngine) => {
     setWebSearchEngine(next);
     ConfigService.SetWebSearchEngine(next).catch((err) => {
-      console.warn("Failed to save web search engine:", err);
+      logger.warn("settings", "Failed to save web search engine", err);
+    });
+  };
+
+  const handleLogLevelChange = (next: LogLevelName) => {
+    setLogLevel(next);
+    ConfigService.SetLogLevel(next).catch((err) => {
+      logger.warn("settings", "Failed to save log level", err);
     });
   };
 
@@ -686,6 +703,29 @@ export function SettingsDialog({
                       {WEB_SEARCH_ENGINES.map((engine) => (
                         <option key={engine.id} value={engine.id}>
                           {engine.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className={styles.SettingRow}>
+                    <div>
+                      <p className={styles.SettingRowTitle}>Log Level</p>
+                      <p className={styles.SettingRowSub}>
+                        Controls verbosity written to <code className={styles.InlineCode}>theia.log</code> (applies immediately).
+                      </p>
+                    </div>
+                    <select
+                      className={styles.CompactSelect}
+                      aria-label="Log level"
+                      value={logLevel}
+                      onChange={(e) =>
+                        handleLogLevelChange(normalizeLogLevel(e.target.value))
+                      }
+                    >
+                      {LOG_LEVEL_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
                         </option>
                       ))}
                     </select>
@@ -1491,6 +1531,10 @@ export function SettingsDialog({
                   <div className={styles.PathCard}>
                     <div className={styles.PathLabel}>Local Translation (yzma &amp; GGUF Models)</div>
                     <div className={styles.PathValue}>{paths.translationDir || "—"}</div>
+                  </div>
+                  <div className={styles.PathCard}>
+                    <div className={styles.PathLabel}>Log Files (theia.log)</div>
+                    <div className={styles.PathValue}>{paths.logsDir || "—"}</div>
                   </div>
                 </div>
               </Tabs.Panel>

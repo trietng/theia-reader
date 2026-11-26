@@ -29,6 +29,13 @@ export function GetConfigFilePath(): $CancellablePromise<string> {
 }
 
 /**
+ * GetLogsDir returns the directory where rotating log files are stored (~/.theia-reader/logs).
+ */
+export function GetLogsDir(): $CancellablePromise<string> {
+    return $Call.ByID(1294647095);
+}
+
+/**
  * SaveConfigData persists the full ConfigData payload atomically to config.json.
  */
 export function SaveConfigData(configData: $models.ConfigData): $CancellablePromise<void> {
@@ -47,6 +54,13 @@ export function SetBrowserExecutablePath(path: string): $CancellablePromise<void
  */
 export function SetDarkMode(darkMode: boolean): $CancellablePromise<void> {
     return $Call.ByID(2275390424, darkMode);
+}
+
+/**
+ * SetLogLevel updates only the LogLevel setting in config.json and notifies any live listener.
+ */
+export function SetLogLevel(level: string): $CancellablePromise<void> {
+    return $Call.ByID(1860113399, level);
 }
 
 /**

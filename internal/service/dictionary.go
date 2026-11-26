@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -351,6 +352,7 @@ func (s *DictionaryService) lookupSingleWord(ctx context.Context, w extractedWor
 
 	cacheKey := candidates[0]
 	if cached, ok := s.readCache(cacheKey); ok {
+		slog.Default().With("component", "dictionary").Debug("dictionary cache hit", "word", w.Word, "found", cached.Found)
 		res.Cached = true
 		res.Found = cached.Found
 		if cached.LookupTerm != "" {
@@ -365,6 +367,7 @@ func (s *DictionaryService) lookupSingleWord(ctx context.Context, w extractedWor
 	for _, term := range candidates {
 		entries, found, err := s.fetchWiktionaryTerm(ctx, term)
 		if err != nil {
+			slog.Default().With("component", "dictionary").Warn("wiktionary lookup failed", "term", term, "err", err)
 			lastErr = err
 			break
 		}

@@ -206,3 +206,56 @@ func TestConfigService_WebSearchEnginePersistence(t *testing.T) {
 		t.Fatalf("expected persisted WebSearchEngine \"duckduckgo\", got %q", got)
 	}
 }
+
+func TestConfigService_LogLevelPersistenceAndListener(t *testing.T) {
+	tmpDir := t.TempDir()
+	cs, err := NewConfigServiceWithDir(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create ConfigService: %v", err)
+	}
+
+	if got := cs.GetConfigData().LogLevel; got != "info" {
+		t.Fatalf("expected default LogLevel \"info\", got %q", got)
+	}
+	wantLogsDir := filepath.Join(tmpDir, "logs")
+	if got := cs.GetLogsDir(); got != wantLogsDir {
+		t.Fatalf("GetLogsDir() = %q, want %q", got, wantLogsDir)
+	}
+
+	var notified []string
+	AttachLogLevelListener(cs, func(lvl string) {
+		notified = append(notified, lvl)
+	})
+
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{"DEBUG", "debug"},
+		{"warning", "warn"},
+		{"error", "error"},
+		{"nonsense", "info"},
+	} {
+		if err := cs.SetLogLevel(tc.input); err != nil {
+			t.Fatalf("SetLogLevel(%q) failed: %v", tc.input, err)
+		}
+		if got := cs.GetConfigData().LogLevel; got != tc.want {
+			t.Errorf("SetLogLevel(%q) => %q, want %q", tc.input, got, tc.want)
+		}
+	}
+
+	if len(notified) != 4 || notified[0] != "debug" || notified[3] != "info" {
+		t.Fatalf("unexpected listener notifications: %v", notified)
+	}
+
+	if err := cs.SetLogLevel("debug"); err != nil {
+		t.Fatalf("failed to save debug level: %v", err)
+	}
+	reopened, err := NewConfigServiceWithDir(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to reopen ConfigService: %v", err)
+	}
+	if got := reopened.GetConfigData().LogLevel; got != "debug" {
+		t.Fatalf("expected persisted LogLevel \"debug\", got %q", got)
+	}
+}

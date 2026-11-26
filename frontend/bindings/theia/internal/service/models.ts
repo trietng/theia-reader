@@ -89,6 +89,7 @@ export interface ClearStubbedChaptersResult {
 export interface ConfigData {
     "version": string;
     "darkMode": boolean;
+    "logLevel": string;
     "readingAppearance": ReadingAppearance;
     "browserExecutablePath": string;
     "webSearchEngine": string;

@@ -27,6 +27,7 @@ import {
   storeBookCover,
   storeBookFile,
 } from "@/utils/book-file-store";
+import { logger } from "@/utils/logger";
 import { parseEpubMetadata } from "@/utils/parse-epub";
 import { useWebSearchEngine } from "@/utils/web-search";
 import { BookMarkedIcon, BookOpenIcon, CheckIcon, GlobeIcon, PlusIcon, Trash2Icon } from "lucide-react";
@@ -117,7 +118,7 @@ export function MainScreen() {
       const data = await BookshelfService.GetRecentlyReadBooks();
       setRecentBooks((data ?? []).map(normalizeBook));
     } catch (err) {
-      console.warn("Failed to load recently read books:", err);
+      logger.warn("main.screen", "Failed to load recently read books", err);
     }
   }, []);
 
@@ -145,7 +146,7 @@ export function MainScreen() {
         return [];
       });
     } catch (err) {
-      console.error("Failed to load bookshelves from service:", err);
+      logger.error("main.screen", "Failed to load bookshelves from service", err);
     }
   };
 
@@ -705,7 +706,7 @@ export function MainScreen() {
         );
       }
     } catch (err) {
-      console.error("Failed to import EPUB book:", err);
+      logger.error("main.screen", "Failed to import EPUB book", err);
     }
   };
 
@@ -789,7 +790,7 @@ export function MainScreen() {
         return normalized;
       }
     } catch (err) {
-      console.error("Failed to import online book:", err);
+      logger.error("main.screen", "Failed to import online book", err);
     }
     return null;
   };

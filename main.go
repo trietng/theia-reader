@@ -3,9 +3,13 @@ package main
 import (
 	"embed"
 	"log"
+	"log/slog"
+	"os"
+	"theia/internal/logging"
 	"theia/internal/service"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	wailslog "github.com/wailsapp/wails/v3/pkg/services/log"
 )
 
 // Wails uses Go's `embed` package to embed the frontend files into the binary.
@@ -22,44 +26,103 @@ var assets embed.FS
 func main() {
 	// service init
 	configService, err := service.NewConfigService()
-	if (err != nil) {
-		log.Fatal(err)
-	}
-	bookshelfService, err := service.NewBookshelfServiceWithConfig(configService)
 	if err != nil {
 		log.Fatal(err)
+	}
+
+	cfg := configService.GetConfigData()
+	logManager, err := logging.Setup(configService.GetLogsDir(), cfg.LogLevel, true)
+	if err != nil {
+		log.Printf("warning: could not initialize file logging: %v", err)
+	} else {
+		defer logManager.Close()
+		slog.SetDefault(logManager.Logger())
+	}
+
+	appLogger := slog.Default().With("component", "app")
+	wailsLogger := slog.Default().With("component", "wails")
+	frontendLogger := slog.Default().With("component", "frontend")
+
+	fatal := func(msg string, err error) {
+		appLogger.Error(msg, "err", err)
+		if logManager != nil {
+			_ = logManager.Close()
+		}
+		os.Exit(1)
+	}
+
+	appLogger.Info("starting Theia Reader",
+		"version", cfg.Version,
+		"logLevel", cfg.LogLevel,
+		"logsDir", configService.GetLogsDir(),
+	)
+
+	bookshelfService, err := service.NewBookshelfServiceWithConfig(configService)
+	if err != nil {
+		fatal("failed to initialize bookshelf service", err)
 	}
 	defer bookshelfService.Close()
 
 	kvStore, err := service.NewDefaultKVStore()
 	if err != nil {
-		log.Fatal(err)
+		fatal("failed to initialize kv store", err)
 	}
 	defer kvStore.Close()
 
 	onlineSourcesService, err := service.NewOnlineSourcesServiceWithDeps(bookshelfService, kvStore, configService)
 	if err != nil {
-		log.Fatal(err)
+		fatal("failed to initialize online sources service", err)
 	}
 
 	translationService, err := service.NewTranslationServiceWithDeps(configService, bookshelfService, onlineSourcesService)
 	if err != nil {
-		log.Fatal(err)
+		fatal("failed to initialize translation service", err)
 	}
 	defer translationService.Close()
 
 	dictionaryService := service.NewDictionaryService(kvStore)
 
+	initialLevel := logging.ParseLevel(cfg.LogLevel)
+	logService := wailslog.NewWithConfig(&wailslog.Config{
+		Logger:   frontendLogger,
+		LogLevel: initialLevel,
+	})
+
+	service.AttachLogLevelListener(configService, func(level string) {
+		var nextLevel slog.Level
+		if logManager != nil {
+			nextLevel = logManager.SetLevel(level)
+		} else {
+			nextLevel = logging.ParseLevel(level)
+		}
+		logService.SetLogLevel(int(nextLevel))
+		appLogger.Info("log level updated", "level", level)
+	})
+
 	// application init
 	app := application.New(application.Options{
 		Name:        "Theia Reader",
 		Description: "EPUB and webnovel reader",
+		Logger:      wailsLogger,
+		LogLevel:    initialLevel,
+		WarningHandler: func(msg string) {
+			wailsLogger.Warn(msg)
+		},
+		ErrorHandler: func(err error) {
+			wailsLogger.Error("wails runtime error", "err", err)
+		},
+		PanicHandler: func(details *application.PanicDetails) {
+			if details != nil {
+				wailsLogger.Error("unhandled panic", "err", details.Error, "stack", details.StackTrace)
+			}
+		},
 		Services: []application.Service{
 			application.NewService(configService),
 			application.NewService(bookshelfService),
 			application.NewService(onlineSourcesService),
 			application.NewService(translationService),
 			application.NewService(dictionaryService),
+			application.NewService(logService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -73,23 +136,18 @@ func main() {
 		app.Event.Emit(name, data)
 	})
 
-	// Create a new window with the necessary options.
-	// 'Title' is the title of the window.
-	// 'Mac' options tailor the window when running on macOS.
-	// 'BackgroundColour' is the background colour of the window.
-	// 'URL' is the URL that will be loaded into the webview.
 	var backgroundColour application.RGBA
-	if configService.GetConfigData().DarkMode {
+	if cfg.DarkMode {
 		backgroundColour = application.NewRGB(26, 28, 30)
 	} else {
 		backgroundColour = application.NewRGB(248, 249, 253)
 	}
-	
+
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "Theia Reader",
 		// Window sized to the golden ratio (1000 / 618 ≈ 1.618).
-		Width:  1000,
-		Height: 618,
+		Width:     1000,
+		Height:    618,
 		Frameless: true,
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
@@ -102,9 +160,8 @@ func main() {
 
 	// Run the application. This blocks until the application has been exited.
 	err = app.Run()
-
-	// If an error occurred while running the application, log it and exit.
 	if err != nil {
-		log.Fatal(err)
+		fatal("application exited with error", err)
 	}
+	appLogger.Info("Theia Reader stopped cleanly")
 }

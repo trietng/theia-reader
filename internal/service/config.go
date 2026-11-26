@@ -145,10 +145,25 @@ func NormalizeWebSearchEngine(engine string) string {
 	}
 }
 
+// NormalizeLogLevel validates a log level string ("debug", "info", "warn", "error"), defaulting to "info".
+func NormalizeLogLevel(level string) string {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "debug":
+		return "debug"
+	case "warn", "warning":
+		return "warn"
+	case "error":
+		return "error"
+	default:
+		return "info"
+	}
+}
+
 // ConfigData represents persisted application configuration stored in config.json.
 type ConfigData struct {
 	Version               string            `json:"version"`
 	DarkMode              bool              `json:"darkMode"`
+	LogLevel              string            `json:"logLevel"`
 	ReadingAppearance     ReadingAppearance `json:"readingAppearance"`
 	BrowserExecutablePath string            `json:"browserExecutablePath"`
 	WebSearchEngine       string            `json:"webSearchEngine"`
@@ -160,6 +175,7 @@ func DefaultConfigData() ConfigData {
 	return ConfigData{
 		Version:           ConfigVersion,
 		DarkMode:          false,
+		LogLevel:          "info",
 		ReadingAppearance: DefaultReadingAppearance(),
 		WebSearchEngine:   "google",
 		Translation:       DefaultTranslationConfig(),
@@ -168,10 +184,21 @@ func DefaultConfigData() ConfigData {
 
 // ConfigService manages reading and atomic persistence of config.json.
 type ConfigService struct {
-	mu         sync.Mutex
-	configDir  string
-	configFile string
-	configData ConfigData
+	mu               sync.Mutex
+	configDir        string
+	configFile       string
+	configData       ConfigData
+	onLogLevelChange func(level string)
+}
+
+// AttachLogLevelListener registers a callback invoked whenever LogLevel changes in ConfigService.
+func AttachLogLevelListener(cs *ConfigService, fn func(level string)) {
+	if cs == nil {
+		return
+	}
+	cs.mu.Lock()
+	cs.onLogLevelChange = fn
+	cs.mu.Unlock()
 }
 
 func getConfigDir() (string, error) {
@@ -243,6 +270,7 @@ func NewConfigServiceWithDir(configDir string) (*ConfigService, error) {
 	configData.ReadingAppearance = NormalizeReadingAppearance(configData.ReadingAppearance)
 	configData.BrowserExecutablePath = strings.TrimSpace(configData.BrowserExecutablePath)
 	configData.WebSearchEngine = NormalizeWebSearchEngine(configData.WebSearchEngine)
+	configData.LogLevel = NormalizeLogLevel(configData.LogLevel)
 	configData.Translation = NormalizeTranslationConfig(configData.Translation)
 
 	return &ConfigService{
@@ -266,6 +294,13 @@ func (cs *ConfigService) GetConfigFilePath() string {
 	return cs.configFile
 }
 
+// GetLogsDir returns the directory where rotating log files are stored (~/.theia-reader/logs).
+func (cs *ConfigService) GetLogsDir() string {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	return filepath.Join(cs.configDir, "logs")
+}
+
 func (cs *ConfigService) writeConfigLocked(configData ConfigData) error {
 	if configData.Version == "" {
 		configData.Version = ConfigVersion
@@ -273,6 +308,7 @@ func (cs *ConfigService) writeConfigLocked(configData ConfigData) error {
 	configData.ReadingAppearance = NormalizeReadingAppearance(configData.ReadingAppearance)
 	configData.BrowserExecutablePath = strings.TrimSpace(configData.BrowserExecutablePath)
 	configData.WebSearchEngine = NormalizeWebSearchEngine(configData.WebSearchEngine)
+	configData.LogLevel = NormalizeLogLevel(configData.LogLevel)
 	configData.Translation = NormalizeTranslationConfig(configData.Translation)
 
 	encoded, err := json.MarshalIndent(configData, "", "  ")
@@ -351,6 +387,24 @@ func (cs *ConfigService) SetWebSearchEngine(engine string) error {
 	next := cs.configData
 	next.WebSearchEngine = NormalizeWebSearchEngine(engine)
 	return cs.writeConfigLocked(next)
+}
+
+// SetLogLevel updates only the LogLevel setting in config.json and notifies any live listener.
+func (cs *ConfigService) SetLogLevel(level string) error {
+	normalized := NormalizeLogLevel(level)
+	cs.mu.Lock()
+	next := cs.configData
+	next.LogLevel = normalized
+	err := cs.writeConfigLocked(next)
+	cb := cs.onLogLevelChange
+	cs.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if cb != nil {
+		cb(normalized)
+	}
+	return nil
 }
 
 // SetTranslationConfig updates only the Translation settings in config.json.
