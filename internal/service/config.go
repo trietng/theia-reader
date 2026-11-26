@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -74,12 +75,84 @@ func NormalizeReadingAppearance(a ReadingAppearance) ReadingAppearance {
 	return a
 }
 
+// TranslationConfig holds local chapter translation settings (yzma / llama.cpp + GGUF model).
+type TranslationConfig struct {
+	Backend            string `json:"backend"`
+	CustomModelPath    string `json:"customModelPath"`
+	TargetLanguage     string `json:"targetLanguage"`
+	ContextSize        int    `json:"contextSize"`
+	IdleTimeoutMinutes int    `json:"idleTimeoutMinutes"` // -1 = never unload, 1..120 = minutes (0 defaults to 5)
+}
+
+// DefaultTranslationConfig returns the default translation configuration.
+func DefaultTranslationConfig() TranslationConfig {
+	defaultBackend := "cpu"
+	if runtime.GOOS == "darwin" {
+		defaultBackend = "metal"
+	}
+	return TranslationConfig{
+		Backend:            defaultBackend,
+		CustomModelPath:    "",
+		TargetLanguage:     "English",
+		ContextSize:        4096,
+		IdleTimeoutMinutes: 5,
+	}
+}
+
+// NormalizeTranslationConfig validates and clamps TranslationConfig fields.
+func NormalizeTranslationConfig(t TranslationConfig) TranslationConfig {
+	def := DefaultTranslationConfig()
+
+	switch strings.ToLower(strings.TrimSpace(t.Backend)) {
+	case "cpu", "vulkan", "cuda", "metal", "rocm":
+		t.Backend = strings.ToLower(strings.TrimSpace(t.Backend))
+	default:
+		t.Backend = def.Backend
+	}
+
+	t.CustomModelPath = strings.TrimSpace(t.CustomModelPath)
+	t.TargetLanguage = strings.TrimSpace(t.TargetLanguage)
+	if t.TargetLanguage == "" {
+		t.TargetLanguage = def.TargetLanguage
+	}
+
+	if t.ContextSize == 0 {
+		t.ContextSize = def.ContextSize
+	} else if t.ContextSize < 2048 {
+		t.ContextSize = 2048
+	} else if t.ContextSize > 8192 {
+		t.ContextSize = 8192
+	}
+
+	if t.IdleTimeoutMinutes == 0 {
+		t.IdleTimeoutMinutes = def.IdleTimeoutMinutes
+	} else if t.IdleTimeoutMinutes < 0 {
+		t.IdleTimeoutMinutes = -1
+	} else if t.IdleTimeoutMinutes > 120 {
+		t.IdleTimeoutMinutes = 120
+	}
+
+	return t
+}
+
+// NormalizeWebSearchEngine validates a web search engine identifier, defaulting to "google".
+func NormalizeWebSearchEngine(engine string) string {
+	switch strings.ToLower(strings.TrimSpace(engine)) {
+	case "google", "duckduckgo", "bing", "yandex":
+		return strings.ToLower(strings.TrimSpace(engine))
+	default:
+		return "google"
+	}
+}
+
 // ConfigData represents persisted application configuration stored in config.json.
 type ConfigData struct {
 	Version               string            `json:"version"`
 	DarkMode              bool              `json:"darkMode"`
 	ReadingAppearance     ReadingAppearance `json:"readingAppearance"`
 	BrowserExecutablePath string            `json:"browserExecutablePath"`
+	WebSearchEngine       string            `json:"webSearchEngine"`
+	Translation           TranslationConfig `json:"translation"`
 }
 
 // DefaultConfigData returns the default application configuration.
@@ -88,6 +161,8 @@ func DefaultConfigData() ConfigData {
 		Version:           ConfigVersion,
 		DarkMode:          false,
 		ReadingAppearance: DefaultReadingAppearance(),
+		WebSearchEngine:   "google",
+		Translation:       DefaultTranslationConfig(),
 	}
 }
 
@@ -167,6 +242,8 @@ func NewConfigServiceWithDir(configDir string) (*ConfigService, error) {
 	}
 	configData.ReadingAppearance = NormalizeReadingAppearance(configData.ReadingAppearance)
 	configData.BrowserExecutablePath = strings.TrimSpace(configData.BrowserExecutablePath)
+	configData.WebSearchEngine = NormalizeWebSearchEngine(configData.WebSearchEngine)
+	configData.Translation = NormalizeTranslationConfig(configData.Translation)
 
 	return &ConfigService{
 		configDir:  configDir,
@@ -195,7 +272,8 @@ func (cs *ConfigService) writeConfigLocked(configData ConfigData) error {
 	}
 	configData.ReadingAppearance = NormalizeReadingAppearance(configData.ReadingAppearance)
 	configData.BrowserExecutablePath = strings.TrimSpace(configData.BrowserExecutablePath)
-	configData.BrowserExecutablePath = strings.TrimSpace(configData.BrowserExecutablePath)
+	configData.WebSearchEngine = NormalizeWebSearchEngine(configData.WebSearchEngine)
+	configData.Translation = NormalizeTranslationConfig(configData.Translation)
 
 	encoded, err := json.MarshalIndent(configData, "", "  ")
 	if err != nil {
@@ -263,5 +341,23 @@ func (cs *ConfigService) SetBrowserExecutablePath(path string) error {
 	defer cs.mu.Unlock()
 	next := cs.configData
 	next.BrowserExecutablePath = strings.TrimSpace(path)
+	return cs.writeConfigLocked(next)
+}
+
+// SetWebSearchEngine updates only the WebSearchEngine setting in config.json.
+func (cs *ConfigService) SetWebSearchEngine(engine string) error {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	next := cs.configData
+	next.WebSearchEngine = NormalizeWebSearchEngine(engine)
+	return cs.writeConfigLocked(next)
+}
+
+// SetTranslationConfig updates only the Translation settings in config.json.
+func (cs *ConfigService) SetTranslationConfig(cfg TranslationConfig) error {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	next := cs.configData
+	next.Translation = NormalizeTranslationConfig(cfg)
 	return cs.writeConfigLocked(next)
 }

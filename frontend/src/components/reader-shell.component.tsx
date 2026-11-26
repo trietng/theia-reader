@@ -36,6 +36,8 @@ export function getReaderThemeClass(theme: ReaderTheme): string {
 
 export const readerShellIconButtonClass = styles.IconButton;
 
+export type ReaderSidebarTab = "contents" | "bookmarks" | "details" | "search";
+
 export interface ReaderBookmarkItem {
   id: string;
   chapterTitle: string;
@@ -57,6 +59,9 @@ export interface ReaderShellProps {
   onToggleBookmark: () => void;
   contentsTabLabel: ReactNode;
   contentsPanel: ReactNode;
+  searchTabLabel?: ReactNode;
+  searchPanel?: ReactNode;
+  sidebarOpenRequest?: { tab: ReaderSidebarTab; seq: number } | null;
   bookmarks: ReaderBookmarkItem[];
   bookmarksEmptyText: string;
   bookmarkPercentSuffix?: string;
@@ -96,6 +101,9 @@ export function ReaderShell({
   onToggleBookmark,
   contentsTabLabel,
   contentsPanel,
+  searchTabLabel = "Search",
+  searchPanel,
+  sidebarOpenRequest,
   bookmarks,
   bookmarksEmptyText,
   bookmarkPercentSuffix = "%",
@@ -121,9 +129,16 @@ export function ReaderShell({
   afterShell,
 }: ReaderShellProps) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [sidebarTab, setSidebarTab] = useState<"contents" | "bookmarks" | "details">("contents");
+  const [sidebarTab, setSidebarTab] = useState<ReaderSidebarTab>("contents");
   const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
   const [isZenMode, setIsZenMode] = useState(false);
+
+  useEffect(() => {
+    if (!sidebarOpenRequest || sidebarOpenRequest.seq <= 0) return;
+    setIsZenMode(false);
+    setIsSidebarOpen(true);
+    setSidebarTab(sidebarOpenRequest.tab);
+  }, [sidebarOpenRequest]);
 
   useEffect(() => {
     if (!isZenMode) return;
@@ -271,16 +286,29 @@ export function ReaderShell({
           <Tabs.Root
             value={sidebarTab}
             onValueChange={(val) => {
-              if (val === "contents" || val === "bookmarks" || val === "details") {
+              if (
+                val === "contents" ||
+                val === "bookmarks" ||
+                val === "details" ||
+                val === "search"
+              ) {
                 setSidebarTab(val);
               }
             }}
             className={styles.SidebarTabsRoot}
           >
-            <Tabs.List className={styles.SidebarTabs} aria-label="Reader panels">
+            <Tabs.List
+              className={`${styles.SidebarTabs} ${searchPanel ? styles.SidebarTabsFour : ""}`}
+              aria-label="Reader panels"
+            >
               <Tabs.Tab value="contents" className={styles.SidebarTabBtn}>
                 {contentsTabLabel}
               </Tabs.Tab>
+              {searchPanel && (
+                <Tabs.Tab value="search" className={styles.SidebarTabBtn}>
+                  {searchTabLabel}
+                </Tabs.Tab>
+              )}
               <Tabs.Tab value="bookmarks" className={styles.SidebarTabBtn}>
                 Marks ({bookmarks.length})
               </Tabs.Tab>
@@ -292,6 +320,12 @@ export function ReaderShell({
             <Tabs.Panel value="contents" className={styles.SidebarTabPanel}>
               {contentsPanel}
             </Tabs.Panel>
+
+            {searchPanel && (
+              <Tabs.Panel value="search" className={styles.SidebarTabPanel}>
+                {searchPanel}
+              </Tabs.Panel>
+            )}
 
             <Tabs.Panel value="bookmarks" className={styles.SidebarTabPanel}>
               <div className={styles.SidebarContent}>

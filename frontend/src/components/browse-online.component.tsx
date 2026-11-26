@@ -712,6 +712,7 @@ export function BrowseOnline({
     return {
       id,
       pluginId: selectedNovel.pluginId,
+      pluginLang: pluginMap.get(selectedNovel.pluginId)?.lang || "",
       novelPath: selectedNovel.path,
       sourceUrl: novelDetail?.url || "",
       title,

@@ -109,3 +109,100 @@ func TestConfigService_BrowserExecutablePathPersistence(t *testing.T) {
 		t.Errorf("expected cleared BrowserExecutablePath, got %q", cleared)
 	}
 }
+
+func TestConfigService_TranslationConfigPersistence(t *testing.T) {
+	tmpDir := t.TempDir()
+	cs, err := NewConfigServiceWithDir(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create ConfigService: %v", err)
+	}
+
+	initial := cs.GetConfigData().Translation
+	def := DefaultTranslationConfig()
+	if initial != def {
+		t.Fatalf("expected default TranslationConfig %+v, got %+v", def, initial)
+	}
+
+	custom := TranslationConfig{
+		Backend:            "vulkan",
+		CustomModelPath:    "  C:\\models\\custom.gguf  ",
+		TargetLanguage:     "Japanese",
+		ContextSize:        8192,
+		IdleTimeoutMinutes: 15,
+	}
+	if err := cs.SetTranslationConfig(custom); err != nil {
+		t.Fatalf("failed to save TranslationConfig: %v", err)
+	}
+
+	reopened, err := NewConfigServiceWithDir(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to reopen ConfigService: %v", err)
+	}
+	got := reopened.GetConfigData().Translation
+	if got.Backend != "vulkan" || got.CustomModelPath != `C:\models\custom.gguf` || got.TargetLanguage != "Japanese" || got.ContextSize != 8192 || got.IdleTimeoutMinutes != 15 {
+		t.Fatalf("unexpected persisted TranslationConfig: %+v", got)
+	}
+
+	if err := reopened.SetTranslationConfig(TranslationConfig{
+		Backend:            "invalid-backend",
+		TargetLanguage:     "   ",
+		ContextSize:        512,
+		IdleTimeoutMinutes: 999,
+	}); err != nil {
+		t.Fatalf("failed to save invalid TranslationConfig: %v", err)
+	}
+	norm := reopened.GetConfigData().Translation
+	if norm.Backend != def.Backend || norm.TargetLanguage != "English" || norm.ContextSize != 2048 || norm.IdleTimeoutMinutes != 120 {
+		t.Fatalf("unexpected normalized TranslationConfig: %+v", norm)
+	}
+
+	if err := reopened.SetTranslationConfig(TranslationConfig{
+		IdleTimeoutMinutes: -5,
+	}); err != nil {
+		t.Fatalf("failed to save never-unload TranslationConfig: %v", err)
+	}
+	if gotNever := reopened.GetConfigData().Translation.IdleTimeoutMinutes; gotNever != -1 {
+		t.Fatalf("expected IdleTimeoutMinutes -1 for never, got %d", gotNever)
+	}
+}
+
+func TestConfigService_WebSearchEnginePersistence(t *testing.T) {
+	tmpDir := t.TempDir()
+	cs, err := NewConfigServiceWithDir(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create ConfigService: %v", err)
+	}
+
+	if got := cs.GetConfigData().WebSearchEngine; got != "google" {
+		t.Fatalf("expected default WebSearchEngine \"google\", got %q", got)
+	}
+
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{"DuckDuckGo", "duckduckgo"},
+		{"  BING  ", "bing"},
+		{"yandex", "yandex"},
+		{"unknown-engine", "google"},
+		{"", "google"},
+	} {
+		if err := cs.SetWebSearchEngine(tc.input); err != nil {
+			t.Fatalf("SetWebSearchEngine(%q) failed: %v", tc.input, err)
+		}
+		if got := cs.GetConfigData().WebSearchEngine; got != tc.want {
+			t.Errorf("SetWebSearchEngine(%q) => %q, want %q", tc.input, got, tc.want)
+		}
+	}
+
+	if err := cs.SetWebSearchEngine("duckduckgo"); err != nil {
+		t.Fatalf("failed to save duckduckgo: %v", err)
+	}
+	reopened, err := NewConfigServiceWithDir(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to reopen ConfigService: %v", err)
+	}
+	if got := reopened.GetConfigData().WebSearchEngine; got != "duckduckgo" {
+		t.Fatalf("expected persisted WebSearchEngine \"duckduckgo\", got %q", got)
+	}
+}

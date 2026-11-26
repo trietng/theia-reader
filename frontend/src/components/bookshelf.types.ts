@@ -107,6 +107,7 @@ export interface TabItem {
 export interface OnlineSourceBook {
   id: string;
   pluginId: string;
+  pluginLang?: string;
   novelPath: string;
   sourceUrl?: string;
   title: string;

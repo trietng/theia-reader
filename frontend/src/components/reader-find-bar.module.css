@@ -1,0 +1,110 @@
+/* ========================================================================= */
+/* Floating Reader Find Bar (Ctrl+F in OnlineNovelReader)                    */
+/* ========================================================================= */
+
+.FindBar {
+  position: absolute;
+  top: 0.75rem;
+  right: 1.25rem;
+  z-index: 35;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.35rem 0.45rem 0.35rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid var(--reader-chrome-border);
+  background-color: var(--reader-surface-card);
+  color: var(--reader-text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  font-family: "Hanken Grotesk", sans-serif;
+}
+
+.SearchIcon {
+  color: var(--reader-muted);
+  flex-shrink: 0;
+}
+
+.Input {
+  width: 210px;
+  border: none;
+  background: transparent;
+  color: var(--reader-text);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.82rem;
+  outline: none;
+  padding: 0.2rem 0.25rem;
+}
+
+.Input::placeholder {
+  color: var(--reader-muted);
+  opacity: 0.85;
+}
+
+.Counter {
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--reader-muted);
+  padding: 0 0.25rem;
+  white-space: nowrap;
+}
+
+.CounterEmpty {
+  color: #b42318;
+}
+
+.ToggleBtn {
+  height: 24px;
+  min-width: 26px;
+  padding: 0 0.35rem;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--reader-muted);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.ToggleBtn:hover {
+  background-color: rgba(134, 115, 109, 0.14);
+  color: var(--reader-text);
+}
+
+.ToggleBtnActive {
+  background-color: var(--reader-primary-container);
+  color: var(--reader-primary);
+  border-color: var(--reader-primary);
+}
+
+.Divider {
+  width: 1px;
+  height: 16px;
+  background-color: var(--reader-chrome-border);
+  margin: 0 0.1rem;
+}
+
+.NavBtn {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--reader-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.NavBtn:hover:not(:disabled) {
+  background-color: rgba(134, 115, 109, 0.15);
+  color: var(--reader-primary);
+}
+
+.NavBtn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}

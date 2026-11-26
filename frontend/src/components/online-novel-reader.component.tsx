@@ -1,3 +1,4 @@
+import { Events } from "@wailsio/runtime";
 import {
   AlertCircleIcon,
   ChevronLeftIcon,
@@ -6,6 +7,7 @@ import {
   ImageIcon,
   LoaderCircleIcon,
   RefreshCwIcon,
+  SearchIcon,
   ShieldAlertIcon,
   SquareIcon,
   Trash2Icon,
@@ -15,20 +17,41 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookshelfService,
   OnlineSourcesService,
+  TranslationService,
   type Bookmark,
+  type ChapterTranslationResult,
   type OnlineChapterContent,
   type OnlineNovelPlaylist,
   type PlaylistChapter,
 } from "../../bindings/theia/internal/service";
 import { getFontStack, useReadingAppearance } from "../hooks/use-reading-appearance";
+import { useTranslationStatus } from "../hooks/use-translation-status";
+import {
+  applyDomSearchHighlights,
+  clearDomSearchHighlights,
+  findTextRangesInElement,
+  scrollRangeIntoContainer,
+} from "../utils/dom-search";
+import { canUseDictionary } from "../utils/dictionary-eligibility";
+import { useWebSearchEngine } from "../utils/web-search";
 import type { Book } from "./bookshelf.types";
 import { Button } from "./button.component";
 import { Modal } from "./modal.component";
+import {
+  ReaderContextMenu,
+  type ReaderContextMenuState,
+} from "./reader-context-menu.component";
+import { ReaderDictionaryModal } from "./reader-dictionary-modal.component";
+import { ReaderFindBar } from "./reader-find-bar.component";
 import {
   getReaderThemeClass,
   ReaderShell,
   readerShellIconButtonClass,
 } from "./reader-shell.component";
+import {
+  ReaderTranslationControl,
+  type TranslationDisplayMode,
+} from "./reader-translation-control.component";
 import styles from "./online-novel-reader.module.css";
 
 const CHAPTER_BOOKMARK_PREFIX = "chapter:";
@@ -39,6 +62,8 @@ export interface OnlineNovelReaderProps {
   onBack?: () => void;
   onUpdateProgress?: (bookId: string, progress: number) => void;
   onRefreshCover?: (book: Book) => Promise<void> | void;
+  translationRefreshKey?: number;
+  onOpenTranslationSettings?: () => void;
 }
 
 export function OnlineNovelReader({
@@ -47,8 +72,11 @@ export function OnlineNovelReader({
   onBack,
   onUpdateProgress,
   onRefreshCover,
+  translationRefreshKey = 0,
+  onOpenTranslationSettings,
 }: OnlineNovelReaderProps) {
   const paperRef = useRef<HTMLDivElement>(null);
+  const proseRef = useRef<HTMLDivElement>(null);
   const onUpdateProgressRef = useRef(onUpdateProgress);
   onUpdateProgressRef.current = onUpdateProgress;
   const lastReportedPctRef = useRef<number | null>(null);
@@ -99,6 +127,364 @@ export function OnlineNovelReader({
   // TOC filter & reading appearance
   const [tocFilter, setTocFilter] = useState("");
   const { appearance, setAppearance } = useReadingAppearance(book.id, "scrolled");
+  const webSearchEngine = useWebSearchEngine(translationRefreshKey);
+
+  // In-chapter find bar & text-selection context menu
+  const [isFindOpen, setIsFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findMatchCase, setFindMatchCase] = useState(false);
+  const [findMatchCount, setFindMatchCount] = useState(0);
+  const [findActiveIndex, setFindActiveIndex] = useState(0);
+  const [findFocusSeq, setFindFocusSeq] = useState(0);
+  const findRangesRef = useRef<Range[]>([]);
+  const [contextMenu, setContextMenu] = useState<ReaderContextMenuState | null>(null);
+  const [dictionaryText, setDictionaryText] = useState<string | null>(null);
+  const [pluginLang, setPluginLang] = useState<string>("");
+
+  // Local chapter translation state
+  const {
+    status: translationStatus,
+    languages: translationLanguages,
+    isChecking: isCheckingTranslation,
+    recheck: recheckTranslation,
+  } = useTranslationStatus(translationRefreshKey);
+  const [targetLang, setTargetLang] = useState("English");
+  const targetLangInitRef = useRef(false);
+  const [translationMode, setTranslationMode] = useState<TranslationDisplayMode>("original");
+  const [translationResult, setTranslationResult] = useState<ChapterTranslationResult | null>(null);
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [translationProgress, setTranslationProgress] = useState<{
+    completed: number;
+    total: number;
+  } | null>(null);
+  const [translationError, setTranslationError] = useState<string | null>(null);
+  const [bookTranslationCount, setBookTranslationCount] = useState(0);
+  const [isClearingTranslation, setIsClearingTranslation] = useState(false);
+  const activeTranslatePathRef = useRef<string>("");
+
+  const refreshBookTranslationCount = useCallback(async () => {
+    try {
+      const count = await TranslationService.CountBookTranslations(book.id);
+      setBookTranslationCount(count ?? 0);
+    } catch {
+      // ignore count errors
+    }
+  }, [book.id]);
+
+  useEffect(() => {
+    void refreshBookTranslationCount();
+  }, [refreshBookTranslationCount]);
+
+  useEffect(() => {
+    if (!targetLangInitRef.current && translationStatus?.config.targetLanguage) {
+      targetLangInitRef.current = true;
+      setTargetLang(translationStatus.config.targetLanguage);
+    }
+  }, [translationStatus]);
+
+  // Subscribe to streaming paragraph translation progress
+  useEffect(() => {
+    let unsub: (() => void) | undefined;
+    try {
+      unsub = Events.On("translation:chapter-progress", (ev) => {
+        const raw = Array.isArray(ev?.data) ? ev.data[0] : ev?.data;
+        if (!raw || typeof raw !== "object") return;
+        const p = raw as {
+          bookId: string;
+          sectionKey: string;
+          targetLang: string;
+          completed: number;
+          total: number;
+          done: boolean;
+          cancelled: boolean;
+          error: string;
+        };
+        if (p.bookId !== book.id || p.sectionKey !== activeTranslatePathRef.current) return;
+        setTranslationProgress({ completed: p.completed, total: p.total });
+        if (p.error) {
+          setTranslationError(p.error);
+        }
+      });
+    } catch {
+      // ignore outside Wails runtime
+    }
+    return () => {
+      unsub?.();
+    };
+  }, [book.id]);
+
+  // Cancel active translation & check disk cache when active chapter or target language changes
+  useEffect(() => {
+    const prevPath = activeTranslatePathRef.current;
+    if (prevPath && prevPath !== activeChapterPath) {
+      void TranslationService.CancelChapterTranslation(book.id, prevPath).catch(() => {});
+    }
+    activeTranslatePathRef.current = activeChapterPath;
+    setIsTranslating(false);
+    setTranslationProgress(null);
+    setTranslationError(null);
+    setTranslationResult(null);
+
+    if (!activeChapterPath) return;
+    let cancelled = false;
+    TranslationService.GetCachedChapterTranslation(book.id, activeChapterPath, targetLang)
+      .then((cached) => {
+        if (cancelled) return;
+        if (cached && cached.cached && cached.translatedHtml) {
+          setTranslationResult(cached);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [book.id, activeChapterPath, targetLang]);
+
+  useEffect(() => {
+    return () => {
+      if (activeTranslatePathRef.current) {
+        void TranslationService.CancelChapterTranslation(
+          book.id,
+          activeTranslatePathRef.current,
+        ).catch(() => {});
+      }
+    };
+  }, [book.id]);
+
+  const handleTranslateChapter = useCallback(
+    async (force: boolean) => {
+      if (!activeChapterPath || !chapterData) return;
+      if (
+        !force &&
+        translationResult &&
+        translationResult.sectionKey === activeChapterPath &&
+        translationResult.targetLang === targetLang &&
+        translationResult.translatedHtml
+      ) {
+        if (translationMode === "original") {
+          setTranslationMode("translated");
+        }
+        return;
+      }
+
+      setIsTranslating(true);
+      setTranslationError(null);
+      setTranslationProgress({ completed: 0, total: 0 });
+      if (force) {
+        setTranslationResult(null);
+      }
+      const startedPath = activeChapterPath;
+      const startedLang = targetLang;
+
+      try {
+        const res = await TranslationService.TranslateOnlineChapter(
+          book.id,
+          startedPath,
+          startedLang,
+          force,
+        );
+        if (activeTranslatePathRef.current !== startedPath) return;
+        if (res.errorCode || res.error) {
+          setTranslationError(res.error || "Translation failed.");
+          if (res.errorCode === "TRANSLATION_NOT_READY") {
+            void recheckTranslation();
+          }
+          return;
+        }
+        if (res.cancelled) {
+          return;
+        }
+        setTranslationResult(res);
+        setTranslationMode((prev) => (prev === "original" ? "translated" : prev));
+        void refreshBookTranslationCount();
+      } catch (err) {
+        if (activeTranslatePathRef.current !== startedPath) return;
+        setTranslationError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (activeTranslatePathRef.current === startedPath) {
+          setIsTranslating(false);
+          setTranslationProgress(null);
+        }
+      }
+    },
+    [
+      activeChapterPath,
+      book.id,
+      chapterData,
+      recheckTranslation,
+      refreshBookTranslationCount,
+      targetLang,
+      translationMode,
+      translationResult,
+    ],
+  );
+
+  const handleCancelTranslation = useCallback(() => {
+    if (!activeChapterPath) return;
+    void TranslationService.CancelChapterTranslation(book.id, activeChapterPath).catch(() => {});
+  }, [activeChapterPath, book.id]);
+
+  const handleClearCurrentTranslation = useCallback(async () => {
+    if (!activeChapterPath || isTranslating || isClearingTranslation) return;
+    setIsClearingTranslation(true);
+    setTranslationError(null);
+    try {
+      await TranslationService.DeleteChapterTranslation(book.id, activeChapterPath, targetLang);
+      setTranslationResult(null);
+      setTranslationMode("original");
+      await refreshBookTranslationCount();
+    } catch (err) {
+      setTranslationError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsClearingTranslation(false);
+    }
+  }, [
+    activeChapterPath,
+    book.id,
+    isClearingTranslation,
+    isTranslating,
+    refreshBookTranslationCount,
+    targetLang,
+  ]);
+
+  const handleClearAllTranslations = useCallback(async () => {
+    if (isTranslating || isClearingTranslation) return;
+    setIsClearingTranslation(true);
+    setTranslationError(null);
+    try {
+      await TranslationService.DeleteAllBookTranslations(book.id);
+      setTranslationResult(null);
+      setTranslationMode("original");
+      setBookTranslationCount(0);
+    } catch (err) {
+      setTranslationError(err instanceof Error ? err.message : String(err));
+      await refreshBookTranslationCount();
+    } finally {
+      setIsClearingTranslation(false);
+    }
+  }, [book.id, isClearingTranslation, isTranslating, refreshBookTranslationCount]);
+
+  // In-chapter DOM search (works seamlessly across Original / Translated / Bilingual)
+  const openFindBar = useCallback((initialQuery?: string) => {
+    setIsFindOpen(true);
+    if (initialQuery !== undefined) {
+      setFindQuery(initialQuery);
+    }
+    setFindFocusSeq((n) => n + 1);
+  }, []);
+
+  const closeFindBar = useCallback(() => {
+    setIsFindOpen(false);
+    findRangesRef.current = [];
+    setFindMatchCount(0);
+    setFindActiveIndex(0);
+    clearDomSearchHighlights();
+  }, []);
+
+  const stepFindMatch = useCallback((delta: number) => {
+    const ranges = findRangesRef.current;
+    if (ranges.length === 0) return;
+    setFindActiveIndex((prev) => {
+      const next = (prev + delta + ranges.length) % ranges.length;
+      applyDomSearchHighlights(ranges, next);
+      scrollRangeIntoContainer(ranges[next], paperRef.current);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isFindOpen || !findQuery.trim()) {
+      findRangesRef.current = [];
+      setFindMatchCount(0);
+      setFindActiveIndex(0);
+      clearDomSearchHighlights();
+      return;
+    }
+
+    const rafId = window.requestAnimationFrame(() => {
+      const ranges = findTextRangesInElement(proseRef.current, findQuery, findMatchCase);
+      findRangesRef.current = ranges;
+      setFindMatchCount(ranges.length);
+      setFindActiveIndex(0);
+      applyDomSearchHighlights(ranges, 0);
+      if (ranges.length > 0) {
+        scrollRangeIntoContainer(ranges[0], paperRef.current);
+      }
+    });
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [
+    isFindOpen,
+    findQuery,
+    findMatchCase,
+    chapterData?.contentHtml,
+    translationMode,
+    translationResult?.translatedHtml,
+    translationResult?.bilingualHtml,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      clearDomSearchHighlights();
+    };
+  }, []);
+
+  // Intercept Ctrl+F / Cmd+F to open the in-chapter find bar
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        const sel = window.getSelection()?.toString().trim() ?? "";
+        const prefill = sel && sel.length <= 120 && !sel.includes("\n") ? sel : undefined;
+        openFindBar(prefill);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [openFindBar]);
+
+  // Resolve source plugin language (preferring playlist.pluginLang, falling back to cached/CLI lookup)
+  useEffect(() => {
+    const fromPlaylist = playlist?.pluginLang?.trim() ?? "";
+    if (fromPlaylist) {
+      setPluginLang(fromPlaylist);
+      return;
+    }
+    const pluginId = playlist?.pluginId?.trim() ?? "";
+    if (!pluginId) {
+      setPluginLang("");
+      return;
+    }
+    let cancelled = false;
+    OnlineSourcesService.GetOnlinePluginLanguage(pluginId)
+      .then((lang) => {
+        if (!cancelled) setPluginLang(lang?.trim() ?? "");
+      })
+      .catch(() => {
+        if (!cancelled) setPluginLang("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [playlist?.pluginId, playlist?.pluginLang]);
+
+  const handleProseContextMenu = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      const sel = window.getSelection()?.toString().trim() ?? "";
+      if (!sel) return;
+      e.preventDefault();
+      const canDefine = canUseDictionary(
+        translationMode,
+        Boolean(translationResult?.translatedHtml),
+        pluginLang,
+      );
+      setContextMenu({ x: e.clientX, y: e.clientY, selectedText: sel, canDefine });
+    },
+    [pluginLang, translationMode, translationResult?.translatedHtml],
+  );
 
   // Bookmarks
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
@@ -798,6 +1184,40 @@ export function OnlineNovelReader({
       selectableStage
       headerExtraActions={
         <>
+          <button
+            type="button"
+            className={`${readerShellIconButtonClass}`}
+            disabled={!chapterData || isLoadingChapter}
+            onClick={() => openFindBar()}
+            title="Find in Chapter (Ctrl+F)"
+            aria-label="Find in chapter"
+          >
+            <SearchIcon size={17} />
+          </button>
+          <ReaderTranslationControl
+            theme={appearance.theme}
+            status={translationStatus}
+            isCheckingStatus={isCheckingTranslation}
+            languages={translationLanguages}
+            targetLang={targetLang}
+            onTargetLangChange={setTargetLang}
+            displayMode={translationMode}
+            onDisplayModeChange={setTranslationMode}
+            isTranslating={isTranslating}
+            progress={translationProgress}
+            hasTranslation={Boolean(translationResult?.translatedHtml)}
+            isCached={Boolean(translationResult?.cached)}
+            bookTranslationCount={bookTranslationCount}
+            isClearing={isClearingTranslation}
+            error={translationError}
+            disabled={!chapterData || isLoadingChapter}
+            onTranslate={(force) => void handleTranslateChapter(force)}
+            onCancel={handleCancelTranslation}
+            onClearCurrent={handleClearCurrentTranslation}
+            onClearAll={handleClearAllTranslations}
+            onRecheck={() => void recheckTranslation()}
+            onOpenSettings={onOpenTranslationSettings}
+          />
           {activeChapterPath && (
             <button
               type="button"
@@ -987,9 +1407,40 @@ export function OnlineNovelReader({
               </>
             }
           />
+
+          <ReaderContextMenu
+            menu={contextMenu}
+            theme={appearance.theme}
+            findLabel="Find in Chapter"
+            searchEngine={webSearchEngine}
+            onFind={(text) => openFindBar(text)}
+            onDefine={(text) => setDictionaryText(text)}
+            onClose={() => setContextMenu(null)}
+          />
+
+          <ReaderDictionaryModal
+            text={dictionaryText}
+            theme={appearance.theme}
+            searchEngine={webSearchEngine}
+            onClose={() => setDictionaryText(null)}
+          />
         </>
       }
     >
+      <ReaderFindBar
+        open={isFindOpen && Boolean(chapterData)}
+        query={findQuery}
+        onQueryChange={setFindQuery}
+        matchCase={findMatchCase}
+        onMatchCaseChange={setFindMatchCase}
+        matchCount={findMatchCount}
+        activeIndex={findActiveIndex}
+        onPrev={() => stepFindMatch(-1)}
+        onNext={() => stepFindMatch(1)}
+        onClose={closeFindBar}
+        focusSeq={findFocusSeq}
+        placeholder="Find in chapter…"
+      />
       {isLoadingPlaylist ? (
         <div className={styles.StateCard}>
           <LoaderCircleIcon size={30} className="theia-spin" />
@@ -1077,11 +1528,31 @@ export function OnlineNovelReader({
           </div>
         </div>
       ) : chapterData ? (
-        <div ref={paperRef} className={styles.BookPaperContainer}>
-          {isLoadingChapter && (
+        <div
+          ref={paperRef}
+          className={styles.BookPaperContainer}
+          onContextMenu={handleProseContextMenu}
+        >
+          {(isLoadingChapter || isTranslating) && (
             <div className={styles.LoadingStageBanner}>
               <LoaderCircleIcon size={14} className="theia-spin" />
-              <span>Refetching chapter…</span>
+              <span>
+                {isTranslating
+                  ? translationProgress && translationProgress.total > 0
+                    ? `Translating ${translationProgress.completed} / ${translationProgress.total}…`
+                    : "Translating chapter…"
+                  : "Refetching chapter…"}
+              </span>
+              {isTranslating && (
+                <button
+                  type="button"
+                  className={styles.BannerStopBtn}
+                  onClick={handleCancelTranslation}
+                  title="Stop translation"
+                >
+                  Stop
+                </button>
+              )}
             </div>
           )}
           <article className={styles.ArticleContainer}>
@@ -1090,6 +1561,12 @@ export function OnlineNovelReader({
               <div className={styles.ChapterMetaRow}>
                 {chapterData.releaseTime && <span>{chapterData.releaseTime}</span>}
                 {chapterData.cached && <span className={styles.BadgeCached}>CACHED</span>}
+                {translationMode !== "original" && translationResult?.translatedHtml && (
+                  <span className={styles.BadgeTranslated}>
+                    {translationMode === "bilingual" ? "BILINGUAL" : "TRANSLATED"} •{" "}
+                    {translationResult.targetLang}
+                  </span>
+                )}
                 {chapterData.stubbed && (
                   <span className={styles.BadgeStubNote}>Stubbed on source (reading cache)</span>
                 )}
@@ -1100,6 +1577,7 @@ export function OnlineNovelReader({
             </div>
 
             <div
+              ref={proseRef}
               className={styles.ChapterProse}
               style={{
                 fontFamily: resolvedFontStack,
@@ -1107,8 +1585,15 @@ export function OnlineNovelReader({
                 lineHeight: appearance.lineHeight,
                 textAlign: appearance.isJustified ? "justify" : "left",
               }}
-              // Pre-sanitized by @lnreader/cli (sanitizeChapter)
-              dangerouslySetInnerHTML={{ __html: chapterData.contentHtml ?? "" }}
+              // Pre-sanitized by @lnreader/cli or HTML-escaped by TranslationService
+              dangerouslySetInnerHTML={{
+                __html:
+                  translationMode === "translated" && translationResult?.translatedHtml
+                    ? translationResult.translatedHtml
+                    : translationMode === "bilingual" && translationResult?.bilingualHtml
+                      ? translationResult.bilingualHtml
+                      : (chapterData.contentHtml ?? ""),
+              }}
             />
 
             <div className={styles.ChapterEndNav}>

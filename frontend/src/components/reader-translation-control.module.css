@@ -1,0 +1,283 @@
+/* ========================================================================= */
+/* Shared Reader Translation Popover & Guard Styles                          */
+/* ========================================================================= */
+
+.TriggerActive {
+  background-color: var(--reader-primary-container) !important;
+  color: var(--reader-primary) !important;
+}
+
+.Positioner {
+  outline: 0;
+  z-index: 60;
+}
+
+.Popup {
+  width: 320px;
+  background-color: var(--reader-surface-card);
+  color: var(--reader-text);
+  border: 1px solid var(--reader-chrome-border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+  padding: 0.9rem 1rem 1rem 1rem;
+  outline: none;
+  font-family: "Hanken Grotesk", sans-serif;
+  transform-origin: var(--transform-origin);
+  transition: transform 0.14s ease-out, opacity 0.14s ease-out;
+
+  --btn-primary-bg: var(--reader-primary);
+  --btn-primary-hover: var(--reader-primary);
+  --btn-secondary-border: var(--reader-chrome-border);
+  --btn-secondary-fg: var(--reader-text);
+  --btn-secondary-hover: rgba(134, 115, 109, 0.12);
+}
+
+.Popup[data-starting-style],
+.Popup[data-ending-style] {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+}
+
+.Header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0.5rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--reader-chrome-border);
+}
+
+.Title {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.CheckingRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  opacity: 0.78;
+  padding: 0.4rem 0;
+}
+
+.GateBox,
+.ReadyBody {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.GateDesc {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  opacity: 0.85;
+}
+
+.GateDesc code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.74rem;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background-color: rgba(134, 115, 109, 0.15);
+}
+
+.Checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.6rem 0.7rem;
+  border-radius: 8px;
+  border: 1px solid var(--reader-chrome-border);
+  background-color: var(--reader-surface-low);
+}
+
+.CheckItem {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+}
+
+.IconOk {
+  color: #15803d;
+  flex-shrink: 0;
+}
+
+.IconWarn {
+  color: #b45309;
+  flex-shrink: 0;
+}
+
+.MetaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ModelPill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.7rem;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background-color: var(--reader-surface-low);
+  border: 1px solid var(--reader-chrome-border);
+  max-width: 215px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.CachedPill {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 9999px;
+  background-color: rgba(91, 112, 101, 0.16);
+  color: #5b7065;
+  flex-shrink: 0;
+}
+
+.Field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.FieldLabel {
+  font-size: 0.72rem;
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.Select {
+  width: 100%;
+  height: 30px;
+  padding: 0 0.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--reader-chrome-border);
+  background-color: var(--reader-surface-low);
+  color: var(--reader-text);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.8rem;
+  outline: none;
+}
+
+.Select:focus {
+  border-color: var(--reader-primary);
+}
+
+.Segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
+  background-color: var(--reader-surface-low);
+  border: 1px solid var(--reader-chrome-border);
+}
+
+.SegmentBtn {
+  height: 26px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--reader-text);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.74rem;
+  font-weight: 500;
+  cursor: pointer;
+  opacity: 0.78;
+  transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.SegmentBtn:hover:not(:disabled) {
+  opacity: 1;
+}
+
+.SegmentBtn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.SegmentBtnActive {
+  background-color: var(--reader-primary-container);
+  color: var(--reader-primary);
+  font-weight: 600;
+  opacity: 1;
+}
+
+.SegmentBtnActive:disabled {
+  opacity: 0.72;
+}
+
+.ProgressBox {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.ProgressMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  opacity: 0.8;
+}
+
+.ProgressTrack {
+  width: 100%;
+  height: 5px;
+  border-radius: 9999px;
+  background-color: rgba(134, 115, 109, 0.2);
+  overflow: hidden;
+}
+
+.ProgressFill {
+  height: 100%;
+  border-radius: 9999px;
+  background-color: var(--reader-primary);
+  transition: width 0.15s ease;
+}
+
+.ErrorText {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: #b42318;
+  word-break: break-word;
+}
+
+.ActionsRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.CacheActionsRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--reader-chrome-border);
+}
+
+.ConfirmModalPopup {
+  --modal-bg: var(--reader-surface-card, #ffffff);
+  --modal-text: var(--reader-text, #24272a);
+  --modal-border: var(--reader-chrome-border, #e2ddd2);
+  --modal-divider: var(--reader-chrome-border, #e2ddd2);
+  --modal-muted: var(--reader-muted, #6f6960);
+  --modal-footer-bg: var(--reader-chrome-bg, #f8f6f0);
+  --modal-close-hover: rgba(134, 115, 109, 0.15);
+  --btn-primary-bg: var(--reader-primary);
+  --btn-primary-hover: var(--reader-primary);
+  --btn-secondary-border: var(--reader-chrome-border);
+  --btn-secondary-fg: var(--reader-text);
+  --btn-secondary-hover: rgba(134, 115, 109, 0.12);
+}

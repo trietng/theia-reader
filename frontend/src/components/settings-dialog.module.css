@@ -494,3 +494,117 @@
   word-break: break-all;
   user-select: text;
 }
+
+.SelectInlineGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 140px;
+}
+
+.InlineLabel {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #53433e;
+}
+
+:global([data-theme="dark"]) .InlineLabel,
+:global(.dark) .InlineLabel {
+  color: #a89f91;
+}
+
+.CompactSelect {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 0.25rem;
+  border: 1px solid rgba(217, 194, 186, 0.65);
+  background-color: #ffffff;
+  color: #24272a;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: 12px;
+  outline: none;
+}
+
+.CompactSelect:focus {
+  border-color: #8c4a32;
+}
+
+:global([data-theme="dark"]) .CompactSelect,
+:global(.dark) .CompactSelect {
+  background-color: #141517;
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #dcd7ce;
+}
+
+:global([data-theme="dark"]) .CompactSelect:focus,
+:global(.dark) .CompactSelect:focus {
+  border-color: #d47a5b;
+}
+
+.CustomModelSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(217, 194, 186, 0.45);
+}
+
+:global([data-theme="dark"]) .CustomModelSection,
+:global(.dark) .CustomModelSection {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+.DefaultsRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.DownloadProgressBox {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.DownloadProgressMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #53433e;
+}
+
+:global([data-theme="dark"]) .DownloadProgressMeta,
+:global(.dark) .DownloadProgressMeta {
+  color: #a89f91;
+}
+
+.DownloadProgressTrack {
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: rgba(134, 115, 109, 0.18);
+  overflow: hidden;
+}
+
+:global([data-theme="dark"]) .DownloadProgressTrack,
+:global(.dark) .DownloadProgressTrack {
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+.DownloadProgressFill {
+  height: 100%;
+  border-radius: 9999px;
+  background-color: #8c4a32;
+  transition: width 0.15s ease;
+}
+
+:global([data-theme="dark"]) .DownloadProgressFill,
+:global(.dark) .DownloadProgressFill {
+  background-color: #d47a5b;
+}

@@ -140,6 +140,14 @@ export function GetOnlinePluginFilters(pluginID: string): $CancellablePromise<$m
 }
 
 /**
+ * GetOnlinePluginLanguage returns the declared language (e.g. "English", "Spanish") for an LNReader plugin,
+ * using cached metadata first and falling back to `@lnreader/cli plugins list` if not yet cached.
+ */
+export function GetOnlinePluginLanguage(pluginID: string): $CancellablePromise<string> {
+    return $Call.ByID(2710886946, pluginID);
+}
+
+/**
  * GetPinnedPlugins returns the list of pinned online source plugin IDs from SQLite.
  */
 export function GetPinnedPlugins(): $CancellablePromise<string[] | null> {

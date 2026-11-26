@@ -671,6 +671,7 @@ export function MainScreen() {
       const savedBook = await OnlineSourcesService.ImportOnlineNovel({
         shelfId: targetShelf.id,
         pluginId: onlineBook.pluginId,
+        pluginLang: onlineBook.pluginLang ?? "",
         novelPath: onlineBook.novelPath,
         sourceUrl: onlineBook.sourceUrl ?? "",
         title: onlineBook.title,
@@ -776,6 +777,11 @@ export function MainScreen() {
                   onBack={() => handleCloseTab(activeTab.id)}
                   onUpdateProgress={handleUpdateBookProgress}
                   onRefreshCover={handleRefreshBookCover}
+                  translationRefreshKey={onlineRuntimeRefreshKey}
+                  onOpenTranslationSettings={() => {
+                    setSettingsInitialTab("translation");
+                    setIsSettingsOpen(true);
+                  }}
                 />
               ) : (
                 <EpubReader
@@ -783,6 +789,11 @@ export function MainScreen() {
                   initialFile={activeTab.file}
                   onBack={() => handleCloseTab(activeTab.id)}
                   onUpdateProgress={handleUpdateBookProgress}
+                  translationRefreshKey={onlineRuntimeRefreshKey}
+                  onOpenTranslationSettings={() => {
+                    setSettingsInitialTab("translation");
+                    setIsSettingsOpen(true);
+                  }}
                 />
               )
             ) : (

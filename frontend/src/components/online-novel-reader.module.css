@@ -557,3 +557,61 @@
     background-position: -200% 0;
   }
 }
+
+.BannerStopBtn {
+  margin-left: 0.25rem;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  border: 1px solid var(--reader-chrome-border);
+  background: transparent;
+  color: var(--reader-text);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.BannerStopBtn:hover {
+  border-color: var(--reader-primary);
+  color: var(--reader-primary);
+}
+
+.BadgeTranslated {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background-color: var(--reader-primary-container);
+  color: var(--reader-primary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.ChapterProse :global(.theia-bilingual-pair) {
+  margin-bottom: 1.15em;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--reader-chrome-border);
+}
+
+.ChapterProse :global(.theia-bilingual-orig) {
+  opacity: 0.62;
+  font-size: 0.88em;
+  margin-bottom: 0.35em;
+}
+
+.ChapterProse :global(.theia-bilingual-tr) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+/* ── CSS Custom Highlight API Styles (In-Chapter Search) ── */
+:global(::highlight(theia-search)) {
+  background-color: rgba(217, 155, 58, 0.32);
+  color: inherit;
+}
+
+:global(::highlight(theia-search-active)) {
+  background-color: rgba(186, 86, 48, 0.52);
+  color: inherit;
+}

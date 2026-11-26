@@ -3,11 +3,15 @@
 
 import * as BookshelfService from "./bookshelfservice.js";
 import * as ConfigService from "./configservice.js";
+import * as DictionaryService from "./dictionaryservice.js";
 import * as OnlineSourcesService from "./onlinesourcesservice.js";
+import * as TranslationService from "./translationservice.js";
 export {
     BookshelfService,
     ConfigService,
-    OnlineSourcesService
+    DictionaryService,
+    OnlineSourcesService,
+    TranslationService
 };
 
 export type {
@@ -15,8 +19,14 @@ export type {
     Book,
     Bookmark,
     Bookshelf,
+    ChapterTranslationResult,
     ClearStubbedChaptersResult,
     ConfigData,
+    CustomModelValidationResult,
+    DictionaryDefinition,
+    DictionaryLookupResponse,
+    DictionaryPartOfSpeech,
+    DictionaryWordResult,
     ImportOnlineNovelRequest,
     LNReaderCLICheckResult,
     LNReaderCLIUpdateResult,
@@ -36,5 +46,11 @@ export type {
     OnlinePluginSearchResult,
     PlaylistChapter,
     ReadingAppearance,
-    RefreshOnlineNovelCoverResult
+    RefreshOnlineNovelCoverResult,
+    SupportedTranslationLanguage,
+    TranslationBlock,
+    TranslationConfig,
+    TranslationModelCheckResult,
+    TranslationRuntimeCheckResult,
+    TranslationStatusResult
 } from "./models.js";

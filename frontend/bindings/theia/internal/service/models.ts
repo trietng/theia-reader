@@ -56,6 +56,25 @@ export interface Bookshelf {
 }
 
 /**
+ * ChapterTranslationResult represents a completed or cached chapter/section translation.
+ */
+export interface ChapterTranslationResult {
+    "bookId": string;
+    "sectionKey": string;
+    "targetLang": string;
+    "modelName": string;
+    "sourceHash": string;
+    "blocks": TranslationBlock[] | null;
+    "translatedHtml": string;
+    "bilingualHtml": string;
+    "cached": boolean;
+    "cancelled": boolean;
+    "createdAt": number;
+    "errorCode": string;
+    "error": string;
+}
+
+/**
  * ClearStubbedChaptersResult reports how many locally cached stubbed chapters were cleared.
  */
 export interface ClearStubbedChaptersResult {
@@ -71,6 +90,58 @@ export interface ConfigData {
     "darkMode": boolean;
     "readingAppearance": ReadingAppearance;
     "browserExecutablePath": string;
+    "webSearchEngine": string;
+    "translation": TranslationConfig;
+}
+
+/**
+ * CustomModelValidationResult reports the result of checking a user-supplied .gguf file path.
+ */
+export interface CustomModelValidationResult {
+    "valid": boolean;
+    "sizeBytes": number;
+    "error": string;
+}
+
+/**
+ * DictionaryDefinition represents a single plain-text definition and optional usage examples.
+ */
+export interface DictionaryDefinition {
+    "definition": string;
+    "examples": string[] | null;
+}
+
+/**
+ * DictionaryLookupResponse is returned by DictionaryService.LookupEnglishText.
+ */
+export interface DictionaryLookupResponse {
+    "originalText": string;
+    "totalWords": number;
+    "truncated": boolean;
+    "words": DictionaryWordResult[] | null;
+}
+
+/**
+ * DictionaryPartOfSpeech groups English definitions for a specific part of speech.
+ */
+export interface DictionaryPartOfSpeech {
+    "partOfSpeech": string;
+    "definitions": DictionaryDefinition[] | null;
+}
+
+/**
+ * DictionaryWordResult holds the prose POS tag and Wiktionary definitions for one extracted word.
+ */
+export interface DictionaryWordResult {
+    "word": string;
+    "lookupTerm": string;
+    "posTag": string;
+    "posLabel": string;
+    "found": boolean;
+    "cached": boolean;
+    "wiktionaryUrl": string;
+    "entries": DictionaryPartOfSpeech[] | null;
+    "error": string;
 }
 
 /**
@@ -79,6 +150,7 @@ export interface ConfigData {
 export interface ImportOnlineNovelRequest {
     "shelfId": string;
     "pluginId": string;
+    "pluginLang": string;
     "novelPath": string;
     "sourceUrl": string;
     "title": string;
@@ -221,6 +293,7 @@ export interface OnlineNovelPlaylist {
     "version": number;
     "bookId": string;
     "pluginId": string;
+    "pluginLang": string;
     "novelPath": string;
     "novelUrl": string;
     "title": string;
@@ -340,4 +413,86 @@ export interface RefreshOnlineNovelCoverResult {
     "errorCode": string;
     "error": string;
     "hint": string;
+}
+
+/**
+ * SupportedTranslationLanguage describes a target language supported by Hy-MT3.
+ */
+export interface SupportedTranslationLanguage {
+    "code": string;
+    "name": string;
+    "chineseName": string;
+}
+
+/**
+ * TranslationBlock represents a single structural unit extracted from a chapter or EPUB section.
+ */
+export interface TranslationBlock {
+    "index": number;
+    "tag": string;
+    "originalText": string;
+    "originalHtml": string;
+    "translatedText": string;
+    "translatable": boolean;
+}
+
+/**
+ * TranslationConfig holds local chapter translation settings (yzma / llama.cpp + GGUF model).
+ */
+export interface TranslationConfig {
+    "backend": string;
+    "customModelPath": string;
+    "targetLanguage": string;
+    "contextSize": number;
+
+    /**
+     * -1 = never unload, 1..120 = minutes (0 defaults to 5)
+     */
+    "idleTimeoutMinutes": number;
+}
+
+/**
+ * TranslationModelCheckResult reports whether a valid GGUF model (custom or managed Q4_K_M) is available.
+ */
+export interface TranslationModelCheckResult {
+    "ready": boolean;
+
+    /**
+     * "custom" | "managed" | "none"
+     */
+    "source": string;
+    "modelPath": string;
+    "modelName": string;
+    "sizeBytes": number;
+    "customModelPath": string;
+    "customModelValid": boolean;
+    "customModelError": string;
+    "managedInstalled": boolean;
+    "managedModelName": string;
+    "managedSizeBytes": number;
+    "modelsDir": string;
+    "error": string;
+}
+
+/**
+ * TranslationRuntimeCheckResult reports whether the llama.cpp shared library is installed.
+ */
+export interface TranslationRuntimeCheckResult {
+    "installed": boolean;
+    "version": string;
+    "backend": string;
+    "libDir": string;
+    "availableBackends": string[] | null;
+    "error": string;
+}
+
+/**
+ * TranslationStatusResult is the combined readiness gate result checked by Settings and Readers.
+ */
+export interface TranslationStatusResult {
+    "ready": boolean;
+    "runtime": TranslationRuntimeCheckResult;
+    "model": TranslationModelCheckResult;
+    "config": TranslationConfig;
+    "modelLoaded": boolean;
 }

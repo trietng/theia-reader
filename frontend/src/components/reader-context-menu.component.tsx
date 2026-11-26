@@ -1,0 +1,190 @@
+import { BookOpenTextIcon, CopyIcon, GlobeIcon, SearchIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import {
+  copyTextToClipboard,
+  getWebSearchEngineOption,
+  openWebSearch,
+  type WebSearchEngine,
+} from "../utils/web-search";
+import { getReaderThemeClass } from "./reader-shell.component";
+import type { ReaderTheme } from "./reading-appearance-controls.component";
+import styles from "./reader-context-menu.module.css";
+
+export interface ReaderContextMenuState {
+  x: number;
+  y: number;
+  selectedText: string;
+  canDefine: boolean;
+}
+
+export interface ReaderContextMenuProps {
+  menu: ReaderContextMenuState | null;
+  theme: ReaderTheme;
+  findLabel: string;
+  searchEngine: WebSearchEngine;
+  onFind: (text: string) => void;
+  onDefine?: (text: string) => void;
+  onClose: () => void;
+  extraDocuments?: Array<Document | null | undefined>;
+}
+
+const VIEWPORT_PADDING = 8;
+
+export function ReaderContextMenu({
+  menu,
+  theme,
+  findLabel,
+  searchEngine,
+  onFind,
+  onDefine,
+  onClose,
+  extraDocuments = [],
+}: ReaderContextMenuProps) {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number }>({
+    left: menu?.x ?? 0,
+    top: menu?.y ?? 0,
+  });
+
+  useLayoutEffect(() => {
+    if (!menu) return;
+    let left = menu.x;
+    let top = menu.y;
+    const el = menuRef.current;
+    if (el) {
+      const rect = el.getBoundingClientRect();
+      if (left + rect.width > window.innerWidth - VIEWPORT_PADDING) {
+        left = Math.max(VIEWPORT_PADDING, window.innerWidth - rect.width - VIEWPORT_PADDING);
+      }
+      if (top + rect.height > window.innerHeight - VIEWPORT_PADDING) {
+        top = Math.max(VIEWPORT_PADDING, window.innerHeight - rect.height - VIEWPORT_PADDING);
+      }
+    }
+    setPos({ left, top });
+  }, [menu]);
+
+  useEffect(() => {
+    if (!menu) return;
+
+    const handlePointerDown = (e: MouseEvent) => {
+      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) {
+        return;
+      }
+      onClose();
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    const handleDismiss = () => onClose();
+
+    window.addEventListener("mousedown", handlePointerDown, true);
+    window.addEventListener("keydown", handleKeyDown, true);
+    window.addEventListener("resize", handleDismiss);
+    window.addEventListener("blur", handleDismiss);
+
+    const attachedDocs: Document[] = [];
+    for (const doc of extraDocuments) {
+      if (doc && doc !== document) {
+        doc.addEventListener("mousedown", handleDismiss, true);
+        doc.addEventListener("keydown", handleKeyDown, true);
+        attachedDocs.push(doc);
+      }
+    }
+
+    return () => {
+      window.removeEventListener("mousedown", handlePointerDown, true);
+      window.removeEventListener("keydown", handleKeyDown, true);
+      window.removeEventListener("resize", handleDismiss);
+      window.removeEventListener("blur", handleDismiss);
+      for (const doc of attachedDocs) {
+        doc.removeEventListener("mousedown", handleDismiss, true);
+        doc.removeEventListener("keydown", handleKeyDown, true);
+      }
+    };
+  }, [menu, onClose, extraDocuments]);
+
+  if (!menu) return null;
+
+  const themeClass = getReaderThemeClass(theme);
+  const engineOpt = getWebSearchEngineOption(searchEngine);
+  const selectedText = menu.selectedText;
+
+  return createPortal(
+    <div
+      ref={menuRef}
+      role="menu"
+      aria-label="Text selection actions"
+      className={`${styles.Menu} ${themeClass}`}
+      style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <button
+        type="button"
+        role="menuitem"
+        className={styles.Item}
+        onClick={() => {
+          void copyTextToClipboard(selectedText);
+          onClose();
+        }}
+      >
+        <CopyIcon size={14} className={styles.ItemIcon} />
+        <span>Copy</span>
+      </button>
+
+      <button
+        type="button"
+        role="menuitem"
+        className={styles.Item}
+        onClick={() => {
+          onClose();
+          onFind(selectedText);
+        }}
+      >
+        <SearchIcon size={14} className={styles.ItemIcon} />
+        <span>{findLabel}</span>
+      </button>
+
+      {onDefine && (
+        <button
+          type="button"
+          role="menuitem"
+          className={styles.Item}
+          disabled={!menu.canDefine}
+          title={
+            menu.canDefine
+              ? "Look up English definitions on Wiktionary"
+              : "Available for original English text only"
+          }
+          onClick={() => {
+            if (!menu.canDefine) return;
+            onClose();
+            onDefine(selectedText);
+          }}
+        >
+          <BookOpenTextIcon size={14} className={styles.ItemIcon} />
+          <span>Dictionary</span>
+        </button>
+      )}
+
+      <div className={styles.Separator} role="separator" />
+
+      <button
+        type="button"
+        role="menuitem"
+        className={styles.Item}
+        onClick={() => {
+          void openWebSearch(engineOpt.id, selectedText);
+          onClose();
+        }}
+      >
+        <GlobeIcon size={14} className={styles.ItemIcon} />
+        <span>Search {engineOpt.label}</span>
+      </button>
+    </div>,
+    document.body,
+  );
+}

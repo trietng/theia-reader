@@ -14,6 +14,27 @@ declare module "foliate-js" {
     getSectionFractions(): number[];
     addAnnotation(annotation: any, remove?: boolean): Promise<any>;
     deleteAnnotation(annotation: any): Promise<any>;
+    search(opts: {
+      query: string;
+      index?: number;
+      matchCase?: boolean;
+      matchDiacritics?: boolean;
+      matchWholeWords?: boolean;
+    }): AsyncGenerator<
+      | { progress: number }
+      | {
+          label: string;
+          subitems: Array<{
+            cfi: string;
+            excerpt: { pre: string; match: string; post: string };
+          }>;
+        }
+      | { cfi: string; excerpt: { pre: string; match: string; post: string } }
+      | "done",
+      void,
+      unknown
+    >;
+    clearSearch(): void;
     init(options?: { lastLocation?: any; showTextStart?: boolean }): Promise<void>;
     book?: {
       metadata?: {
@@ -39,9 +60,11 @@ declare module "foliate-js" {
       prev: (distance?: number) => Promise<void>;
       next: (distance?: number) => Promise<void>;
       goTo: (resolved: any) => Promise<void>;
+      getContents?: () => Array<{ index: number; doc: Document }>;
       destroy?: () => void;
     };
     lastLocation?: {
+      index?: number;
       fraction?: number;
       location?: { current: number; total: number };
       tocItem?: { label: string; href: string };

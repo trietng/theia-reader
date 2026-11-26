@@ -1,0 +1,211 @@
+/* ========================================================================= */
+/* Reader Dictionary Modal (Wiktionary per-word breakdown)                   */
+/* ========================================================================= */
+
+.DictionaryModalPopup {
+  max-width: 600px;
+  max-height: 82vh;
+
+  --modal-bg: var(--reader-surface-card, #ffffff);
+  --modal-text: var(--reader-text, #24272a);
+  --modal-border: var(--reader-chrome-border, #e2ddd2);
+  --modal-divider: var(--reader-chrome-border, #e2ddd2);
+  --modal-muted: var(--reader-muted, #6f6960);
+  --modal-footer-bg: var(--reader-chrome-bg, #f8f6f0);
+  --modal-close-hover: rgba(134, 115, 109, 0.15);
+  --btn-primary-bg: var(--reader-primary);
+  --btn-primary-hover: var(--reader-primary);
+  --btn-secondary-border: var(--reader-chrome-border);
+  --btn-secondary-fg: var(--reader-text);
+  --btn-secondary-hover: rgba(134, 115, 109, 0.12);
+}
+
+.Body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-height: 0;
+  font-family: "Hanken Grotesk", sans-serif;
+}
+
+.SelectionQuote {
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  border-left: 3px solid var(--reader-primary);
+  background-color: var(--reader-surface-low);
+  font-family: "Literata", serif;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--reader-text);
+  word-break: break-word;
+}
+
+.TruncateNotice {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--reader-muted);
+}
+
+.LoadingState,
+.ErrorState,
+.EmptyState {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding: 2rem 1rem;
+  font-size: 0.85rem;
+  color: var(--reader-muted);
+  text-align: center;
+}
+
+.ErrorState {
+  color: #b42318;
+}
+
+.WordList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.WordCard {
+  padding: 0.8rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid var(--reader-chrome-border);
+  background-color: var(--reader-surface-low);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.WordHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--reader-chrome-border);
+}
+
+.WordTitleGroup {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.WordHeading {
+  margin: 0;
+  font-family: "Literata", serif;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--reader-text);
+}
+
+.LookupTermNote {
+  font-size: 0.74rem;
+  color: var(--reader-muted);
+}
+
+.PosBadge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background-color: var(--reader-primary-container);
+  color: var(--reader-primary);
+}
+
+.CachedBadge {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 9999px;
+  background-color: rgba(91, 112, 101, 0.16);
+  color: #5b7065;
+}
+
+.WordHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.WikiLinkBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--reader-chrome-border);
+  background: transparent;
+  color: var(--reader-muted);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.7rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease;
+}
+
+.WikiLinkBtn:hover {
+  color: var(--reader-primary);
+  border-color: var(--reader-primary);
+}
+
+.PosSection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.PosSectionHeading {
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--reader-primary);
+}
+
+.DefList {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.DefItem {
+  font-size: 0.83rem;
+  line-height: 1.48;
+  color: var(--reader-text);
+}
+
+.ExampleLine {
+  margin: 0.2rem 0 0 0;
+  font-family: "Literata", serif;
+  font-style: italic;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--reader-muted);
+}
+
+.NotFoundRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: var(--reader-muted);
+}
+
+.Attribution {
+  font-size: 0.72rem;
+  color: var(--reader-muted);
+}

@@ -175,6 +175,8 @@ type OnlineSourcesService struct {
 	authMu            sync.Mutex
 	novelLocksMu      sync.Mutex
 	novelLocks        map[string]*sync.Mutex
+	pluginLangsMu     sync.RWMutex
+	pluginLangs       map[string]string
 	lnreaderDir       string
 	db                *sql.DB
 	bookshelf         *BookshelfService
@@ -961,7 +963,85 @@ func (s *OnlineSourcesService) ListOnlinePlugins(refresh bool) ([]OnlinePlugin, 
 	if plugins == nil {
 		plugins = []OnlinePlugin{}
 	}
+	s.cachePluginLanguages(plugins)
 	return plugins, nil
+}
+
+const onlinePluginLangKVPrefix = "online_plugin_lang:"
+
+func (s *OnlineSourcesService) cachePluginLanguages(plugins []OnlinePlugin) {
+	if len(plugins) == 0 {
+		return
+	}
+	s.pluginLangsMu.Lock()
+	if s.pluginLangs == nil {
+		s.pluginLangs = make(map[string]string, len(plugins))
+	}
+	for _, p := range plugins {
+		id := strings.TrimSpace(p.ID)
+		lang := strings.TrimSpace(p.Lang)
+		if id == "" || lang == "" {
+			continue
+		}
+		s.pluginLangs[id] = lang
+		if s.kv != nil {
+			_ = s.kv.Set([]byte(onlinePluginLangKVPrefix+id), []byte(lang))
+		}
+	}
+	s.pluginLangsMu.Unlock()
+}
+
+func (s *OnlineSourcesService) getCachedPluginLanguage(pluginID string) string {
+	id := strings.TrimSpace(pluginID)
+	if id == "" {
+		return ""
+	}
+	s.pluginLangsMu.RLock()
+	if s.pluginLangs != nil {
+		if lang, ok := s.pluginLangs[id]; ok && lang != "" {
+			s.pluginLangsMu.RUnlock()
+			return lang
+		}
+	}
+	s.pluginLangsMu.RUnlock()
+
+	if s.kv != nil {
+		if raw, ok, err := s.kv.Get([]byte(onlinePluginLangKVPrefix + id)); err == nil && ok {
+			lang := strings.TrimSpace(string(raw))
+			if lang != "" {
+				s.pluginLangsMu.Lock()
+				if s.pluginLangs == nil {
+					s.pluginLangs = make(map[string]string)
+				}
+				s.pluginLangs[id] = lang
+				s.pluginLangsMu.Unlock()
+				return lang
+			}
+		}
+	}
+	return ""
+}
+
+// GetOnlinePluginLanguage returns the declared language (e.g. "English", "Spanish") for an LNReader plugin,
+// using cached metadata first and falling back to `@lnreader/cli plugins list` if not yet cached.
+func (s *OnlineSourcesService) GetOnlinePluginLanguage(pluginID string) (string, error) {
+	id := strings.TrimSpace(pluginID)
+	if id == "" {
+		return "", nil
+	}
+	if lang := s.getCachedPluginLanguage(id); lang != "" {
+		return lang, nil
+	}
+	plugins, err := s.ListOnlinePlugins(false)
+	if err != nil {
+		return "", err
+	}
+	for _, p := range plugins {
+		if strings.TrimSpace(p.ID) == id {
+			return strings.TrimSpace(p.Lang), nil
+		}
+	}
+	return "", nil
 }
 
 func parseOnlinePluginFiltersJSON(out []byte) ([]OnlinePluginFilter, error) {

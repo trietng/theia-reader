@@ -1,28 +1,124 @@
+import { Events } from "@wailsio/runtime";
 import {
+  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ChevronUpIcon,
   FileUpIcon,
   Loader2Icon,
+  SearchIcon,
+  XIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FoliateView } from "foliate-js";
 import type { Book } from "./bookshelf.types";
 import { getBookFile } from "../utils/book-file-store";
-import { BookshelfService } from "../../bindings/theia/internal/service";
+import { canUseDictionary } from "../utils/dictionary-eligibility";
+import { useWebSearchEngine } from "../utils/web-search";
+import { BookshelfService, TranslationService } from "../../bindings/theia/internal/service";
 import type {
   FontFamily,
   LayoutFlow,
   ReaderTheme,
 } from "./reading-appearance-controls.component";
 import { getFontStack, useReadingAppearance } from "../hooks/use-reading-appearance";
+import { useTranslationStatus } from "../hooks/use-translation-status";
 import { Button } from "./button.component";
-import { ReaderShell } from "./reader-shell.component";
+import {
+  ReaderContextMenu,
+  type ReaderContextMenuState,
+} from "./reader-context-menu.component";
+import { ReaderDictionaryModal } from "./reader-dictionary-modal.component";
+import {
+  ReaderShell,
+  readerShellIconButtonClass,
+  type ReaderSidebarTab,
+} from "./reader-shell.component";
+import {
+  ReaderTranslationControl,
+  type TranslationDisplayMode,
+} from "./reader-translation-control.component";
 import styles from "./epub-reader.module.css";
 
-// Import foliate-js view custom element definition
-import "foliate-js/view.js";
+interface EpubSearchHit {
+  cfi: string;
+  excerpt: { pre: string; match: string; post: string };
+  chapterLabel: string;
+  flatIndex: number;
+}
+
+interface EpubSearchGroup {
+  label: string;
+  hits: EpubSearchHit[];
+}
 
 export type { FontFamily, LayoutFlow, ReaderTheme };
+
+const EPUB_BLOCK_SELECTOR = "p, h1, h2, h3, h4, h5, h6, li, blockquote, dd, dt";
+const epubOrigHtmlCache = new WeakMap<Element, string>();
+
+function extractEpubSectionBlocks(doc: Document): {
+  elements: HTMLElement[];
+  paragraphs: string[];
+} {
+  const candidates = Array.from(doc.querySelectorAll<HTMLElement>(EPUB_BLOCK_SELECTOR));
+  const elements: HTMLElement[] = [];
+  const paragraphs: string[] = [];
+
+  for (const el of candidates) {
+    if (el.classList.contains("theia-bilingual-tr")) continue;
+    // Skip wrapper blocks that contain nested block descendants to avoid double-translating
+    if (el.querySelector(EPUB_BLOCK_SELECTOR)) continue;
+    const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    if (!epubOrigHtmlCache.has(el)) {
+      epubOrigHtmlCache.set(el, el.innerHTML);
+    }
+    elements.push(el);
+    paragraphs.push(text);
+  }
+  return { elements, paragraphs };
+}
+
+function applyEpubTranslationDOM(
+  doc: Document,
+  elements: HTMLElement[],
+  translations: Map<number, string>,
+  mode: TranslationDisplayMode,
+) {
+  // Remove previously injected bilingual siblings
+  for (const node of Array.from(doc.querySelectorAll(".theia-bilingual-tr"))) {
+    node.remove();
+  }
+
+  for (let i = 0; i < elements.length; i++) {
+    const el = elements[i];
+    const orig = epubOrigHtmlCache.get(el);
+    el.classList.remove("theia-bilingual-orig");
+
+    if (mode === "original") {
+      if (orig !== undefined) el.innerHTML = orig;
+      continue;
+    }
+
+    const translated = translations.get(i);
+    if (!translated) {
+      if (orig !== undefined) el.innerHTML = orig;
+      continue;
+    }
+
+    if (mode === "translated") {
+      el.textContent = translated;
+    } else if (mode === "bilingual") {
+      if (orig !== undefined) el.innerHTML = orig;
+      el.classList.add("theia-bilingual-orig");
+      const trNode = doc.createElement("div");
+      trNode.className = "theia-bilingual-tr";
+      trNode.textContent = translated;
+      el.insertAdjacentElement("afterend", trNode);
+    }
+  }
+}
 
 export interface Bookmark {
   id: string;
@@ -37,6 +133,8 @@ export interface EpubReaderProps {
   initialFile?: File | Blob;
   onBack?: () => void;
   onUpdateProgress?: (bookId: string, progress: number) => void;
+  translationRefreshKey?: number;
+  onOpenTranslationSettings?: () => void;
 }
 
 export function EpubReader({
@@ -44,6 +142,8 @@ export function EpubReader({
   initialFile,
   onBack,
   onUpdateProgress,
+  translationRefreshKey = 0,
+  onOpenTranslationSettings,
 }: EpubReaderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateView | null>(null);
@@ -81,6 +181,346 @@ export function EpubReader({
   // EPUB-specific UI state
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [isTwoColumnSpread, setIsTwoColumnSpread] = useState(false);
+  const webSearchEngine = useWebSearchEngine(translationRefreshKey);
+  const [contextMenu, setContextMenu] = useState<ReaderContextMenuState | null>(null);
+  const [dictionaryText, setDictionaryText] = useState<string | null>(null);
+  const [sidebarOpenRequest, setSidebarOpenRequest] = useState<{
+    tab: ReaderSidebarTab;
+    seq: number;
+  } | null>(null);
+
+  // Full-book search state (powered by foliate-js view.search())
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchMatchCase, setSearchMatchCase] = useState(false);
+  const [isSearchingBook, setIsSearchingBook] = useState(false);
+  const [searchProgress, setSearchProgress] = useState(0);
+  const [searchGroups, setSearchGroups] = useState<EpubSearchGroup[]>([]);
+  const [activeSearchHitIndex, setActiveSearchHitIndex] = useState(-1);
+  const searchSeqRef = useRef(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const activeIframeDocsRef = useRef<Set<Document>>(new Set());
+  const openSearchSidebarRef = useRef<(initialQuery?: string) => void>(() => {});
+
+  // Local section translation state
+  const {
+    status: translationStatus,
+    languages: translationLanguages,
+    isChecking: isCheckingTranslation,
+    recheck: recheckTranslation,
+  } = useTranslationStatus(translationRefreshKey);
+  const [targetLang, setTargetLang] = useState("English");
+  const targetLangInitRef = useRef(false);
+  const [translationMode, setTranslationMode] = useState<TranslationDisplayMode>("original");
+  const translationModeRef = useRef<TranslationDisplayMode>("original");
+  translationModeRef.current = translationMode;
+  const [currentSectionKey, setCurrentSectionKey] = useState("epub-section-0");
+  const activeSectionKeyRef = useRef("epub-section-0");
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [translationProgress, setTranslationProgress] = useState<{
+    completed: number;
+    total: number;
+  } | null>(null);
+  const [hasSectionTranslation, setHasSectionTranslation] = useState(false);
+  const hasSectionTranslationRef = useRef(false);
+  hasSectionTranslationRef.current = hasSectionTranslation;
+  const [isSectionTranslationCached, setIsSectionTranslationCached] = useState(false);
+  const [translationError, setTranslationError] = useState<string | null>(null);
+  const [bookTranslationCount, setBookTranslationCount] = useState(0);
+  const [isClearingTranslation, setIsClearingTranslation] = useState(false);
+  const sectionTranslationsRef = useRef<Map<number, string>>(new Map());
+  const sectionElementsRef = useRef<HTMLElement[]>([]);
+  const sectionDocRef = useRef<Document | null>(null);
+
+  const refreshBookTranslationCount = useCallback(async () => {
+    if (!book?.id) {
+      setBookTranslationCount(0);
+      return;
+    }
+    try {
+      const count = await TranslationService.CountBookTranslations(book.id);
+      setBookTranslationCount(count ?? 0);
+    } catch {
+      // ignore count errors
+    }
+  }, [book?.id]);
+
+  useEffect(() => {
+    void refreshBookTranslationCount();
+  }, [refreshBookTranslationCount]);
+
+  useEffect(() => {
+    if (!targetLangInitRef.current && translationStatus?.config.targetLanguage) {
+      targetLangInitRef.current = true;
+      setTargetLang(translationStatus.config.targetLanguage);
+    }
+  }, [translationStatus]);
+
+  const getActiveSectionContent = useCallback(() => {
+    const contents = viewRef.current?.renderer?.getContents?.() ?? [];
+    const active = contents[0];
+    if (!active?.doc) return null;
+    const { elements, paragraphs } = extractEpubSectionBlocks(active.doc);
+    sectionDocRef.current = active.doc;
+    sectionElementsRef.current = elements;
+    return { index: active.index ?? 0, doc: active.doc, elements, paragraphs };
+  }, []);
+
+  // Re-apply display mode when user switches Original / Translated / Bilingual
+  useEffect(() => {
+    const doc = sectionDocRef.current;
+    const elements = sectionElementsRef.current;
+    if (!doc || elements.length === 0) return;
+    applyEpubTranslationDOM(doc, elements, sectionTranslationsRef.current, translationMode);
+  }, [translationMode]);
+
+  // Listen for streaming paragraph translation progress
+  useEffect(() => {
+    let unsub: (() => void) | undefined;
+    try {
+      unsub = Events.On("translation:chapter-progress", (ev) => {
+        const raw = Array.isArray(ev?.data) ? ev.data[0] : ev?.data;
+        if (!raw || typeof raw !== "object") return;
+        const p = raw as {
+          bookId: string;
+          sectionKey: string;
+          index: number;
+          completed: number;
+          total: number;
+          translatedText: string;
+          error: string;
+        };
+        const expectedBookId = book?.id ?? "";
+        if (p.bookId !== expectedBookId || p.sectionKey !== activeSectionKeyRef.current) return;
+        setTranslationProgress({ completed: p.completed, total: p.total });
+        if (p.error) {
+          setTranslationError(p.error);
+        }
+      });
+    } catch {
+      // ignore outside Wails runtime
+    }
+    return () => {
+      unsub?.();
+    };
+  }, [book?.id]);
+
+  // Reset & check disk cache whenever the EPUB section or target language changes
+  useEffect(() => {
+    const prevKey = activeSectionKeyRef.current;
+    const bookId = book?.id ?? "";
+    if (prevKey && prevKey !== currentSectionKey) {
+      void TranslationService.CancelChapterTranslation(bookId, prevKey).catch(() => {});
+    }
+    activeSectionKeyRef.current = currentSectionKey;
+    sectionTranslationsRef.current = new Map();
+    setIsTranslating(false);
+    setTranslationProgress(null);
+    setTranslationError(null);
+    setHasSectionTranslation(false);
+    setIsSectionTranslationCached(false);
+
+    if (!isBookLoaded) return;
+    let cancelled = false;
+    const rafId = window.requestAnimationFrame(() => {
+      const content = getActiveSectionContent();
+      if (!content || cancelled) return;
+      applyEpubTranslationDOM(content.doc, content.elements, new Map(), "original");
+      if (!bookId || content.paragraphs.length === 0) return;
+
+      TranslationService.GetCachedSectionTranslation(
+        bookId,
+        currentSectionKey,
+        targetLang,
+        content.paragraphs,
+      )
+        .then((cached) => {
+          if (cancelled || activeSectionKeyRef.current !== currentSectionKey) return;
+          if (cached && cached.cached && cached.blocks && cached.blocks.length > 0) {
+            const map = new Map<number, string>();
+            for (const blk of cached.blocks) {
+              if (blk.translatedText) map.set(blk.index, blk.translatedText);
+            }
+            if (map.size > 0) {
+              sectionTranslationsRef.current = map;
+              setHasSectionTranslation(true);
+              setIsSectionTranslationCached(true);
+              if (translationModeRef.current !== "original") {
+                applyEpubTranslationDOM(
+                  content.doc,
+                  content.elements,
+                  map,
+                  translationModeRef.current,
+                );
+              }
+            }
+          }
+        })
+        .catch(() => {});
+    });
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [book?.id, currentSectionKey, targetLang, isBookLoaded, getActiveSectionContent]);
+
+  useEffect(() => {
+    const bookId = book?.id ?? "";
+    return () => {
+      if (activeSectionKeyRef.current) {
+        void TranslationService.CancelChapterTranslation(
+          bookId,
+          activeSectionKeyRef.current,
+        ).catch(() => {});
+      }
+    };
+  }, [book?.id]);
+
+  const handleTranslateSection = useCallback(
+    async (force: boolean) => {
+      const content = getActiveSectionContent();
+      if (!content || content.paragraphs.length === 0) {
+        setTranslationError("No translatable text found in the current section.");
+        return;
+      }
+
+      if (!force && hasSectionTranslation && sectionTranslationsRef.current.size > 0) {
+        const nextMode: TranslationDisplayMode =
+          translationMode === "original" ? "translated" : translationMode;
+        setTranslationMode(nextMode);
+        applyEpubTranslationDOM(
+          content.doc,
+          content.elements,
+          sectionTranslationsRef.current,
+          nextMode,
+        );
+        return;
+      }
+
+      const bookId = book?.id ?? "";
+      const startedKey = activeSectionKeyRef.current;
+      setIsTranslating(true);
+      setTranslationError(null);
+      setTranslationProgress({ completed: 0, total: content.paragraphs.length });
+      if (force) {
+        sectionTranslationsRef.current = new Map();
+        setHasSectionTranslation(false);
+        setIsSectionTranslationCached(false);
+      }
+
+      try {
+        const res = await TranslationService.TranslateSectionParagraphs(
+          bookId,
+          startedKey,
+          targetLang,
+          content.paragraphs,
+          force,
+        );
+        if (activeSectionKeyRef.current !== startedKey) return;
+        if (res.errorCode || res.error) {
+          setTranslationError(res.error || "Translation failed.");
+          if (res.errorCode === "TRANSLATION_NOT_READY") {
+            void recheckTranslation();
+          }
+          return;
+        }
+        if (res.cancelled) {
+          return;
+        }
+        const map = new Map<number, string>();
+        for (const blk of res.blocks ?? []) {
+          if (blk.translatedText) map.set(blk.index, blk.translatedText);
+        }
+        if (map.size > 0) {
+          sectionTranslationsRef.current = map;
+          setHasSectionTranslation(true);
+          setIsSectionTranslationCached(Boolean(res.cached));
+          const resolvedMode: TranslationDisplayMode =
+            translationModeRef.current === "original" ? "translated" : translationModeRef.current;
+          setTranslationMode(resolvedMode);
+          applyEpubTranslationDOM(content.doc, content.elements, map, resolvedMode);
+          void refreshBookTranslationCount();
+        }
+      } catch (err) {
+        if (activeSectionKeyRef.current !== startedKey) return;
+        setTranslationError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (activeSectionKeyRef.current === startedKey) {
+          setIsTranslating(false);
+          setTranslationProgress(null);
+        }
+      }
+    },
+    [
+      book?.id,
+      getActiveSectionContent,
+      hasSectionTranslation,
+      recheckTranslation,
+      refreshBookTranslationCount,
+      targetLang,
+      translationMode,
+    ],
+  );
+
+  const handleCancelTranslation = useCallback(() => {
+    void TranslationService.CancelChapterTranslation(
+      book?.id ?? "",
+      activeSectionKeyRef.current,
+    ).catch(() => {});
+  }, [book?.id]);
+
+  const handleClearCurrentTranslation = useCallback(async () => {
+    if (isTranslating || isClearingTranslation) return;
+    setIsClearingTranslation(true);
+    setTranslationError(null);
+    try {
+      if (book?.id) {
+        await TranslationService.DeleteChapterTranslation(
+          book.id,
+          activeSectionKeyRef.current,
+          targetLang,
+        );
+      }
+      sectionTranslationsRef.current = new Map();
+      setHasSectionTranslation(false);
+      setIsSectionTranslationCached(false);
+      setTranslationMode("original");
+      const doc = sectionDocRef.current;
+      const elements = sectionElementsRef.current;
+      if (doc && elements.length > 0) {
+        applyEpubTranslationDOM(doc, elements, new Map(), "original");
+      }
+      await refreshBookTranslationCount();
+    } catch (err) {
+      setTranslationError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsClearingTranslation(false);
+    }
+  }, [book?.id, isClearingTranslation, isTranslating, refreshBookTranslationCount, targetLang]);
+
+  const handleClearAllTranslations = useCallback(async () => {
+    if (!book?.id || isTranslating || isClearingTranslation) return;
+    setIsClearingTranslation(true);
+    setTranslationError(null);
+    try {
+      await TranslationService.DeleteAllBookTranslations(book.id);
+      sectionTranslationsRef.current = new Map();
+      setHasSectionTranslation(false);
+      setIsSectionTranslationCached(false);
+      setTranslationMode("original");
+      const doc = sectionDocRef.current;
+      const elements = sectionElementsRef.current;
+      if (doc && elements.length > 0) {
+        applyEpubTranslationDOM(doc, elements, new Map(), "original");
+      }
+      setBookTranslationCount(0);
+    } catch (err) {
+      setTranslationError(err instanceof Error ? err.message : String(err));
+      await refreshBookTranslationCount();
+    } finally {
+      setIsClearingTranslation(false);
+    }
+  }, [book?.id, isClearingTranslation, isTranslating, refreshBookTranslationCount]);
 
   // Bookmarks
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
@@ -188,6 +628,18 @@ export function EpubReader({
       a:link, a:visited {
         color: ${linkColor} !important;
       }
+      .theia-bilingual-orig {
+        opacity: 0.62 !important;
+        font-size: 0.9em !important;
+        margin-bottom: 0.25em !important;
+      }
+      .theia-bilingual-tr {
+        color: ${textColor} !important;
+        border-left: 2px solid ${linkColor};
+        padding-left: 0.65rem;
+        margin-top: 0.15em;
+        margin-bottom: 1em;
+      }
     `;
     },
     [],
@@ -236,6 +688,14 @@ export function EpubReader({
     async (source: File | Blob | string) => {
       setIsLoading(true);
       setLoadError(null);
+      searchSeqRef.current += 1;
+      setSearchQuery("");
+      setSearchGroups([]);
+      setSearchProgress(0);
+      setActiveSearchHitIndex(-1);
+      setIsSearchingBook(false);
+      setContextMenu(null);
+      activeIframeDocsRef.current.clear();
 
       try {
         if (!containerRef.current) return;
@@ -247,6 +707,10 @@ export function EpubReader({
           viewRef.current = null;
         }
 
+        // Lazily register <foliate-view> custom element on first EPUB load
+        await import("foliate-js/view.js");
+        if (!containerRef.current) return;
+
         // Create new foliate-view custom element
         const view = document.createElement("foliate-view") as FoliateView;
         containerRef.current.replaceChildren(view);
@@ -254,6 +718,40 @@ export function EpubReader({
 
         // Open book
         await view.open(source);
+
+        // Attach iframe load listener BEFORE view.init() so the first section is captured too
+        view.addEventListener("load", ((e: CustomEvent<{ doc?: Document; index?: number }>) => {
+          const doc = e.detail?.doc;
+          if (!doc) return;
+          activeIframeDocsRef.current.add(doc);
+
+          doc.addEventListener("contextmenu", (ev: MouseEvent) => {
+            const selected = doc.defaultView?.getSelection()?.toString().trim() ?? "";
+            if (!selected) return;
+            ev.preventDefault();
+            const frameRect = doc.defaultView?.frameElement?.getBoundingClientRect();
+            const canDefine = canUseDictionary(
+              translationModeRef.current,
+              hasSectionTranslationRef.current,
+              view.book?.metadata?.language,
+            );
+            setContextMenu({
+              x: (frameRect?.left ?? 0) + ev.clientX,
+              y: (frameRect?.top ?? 0) + ev.clientY,
+              selectedText: selected,
+              canDefine,
+            });
+          });
+
+          doc.addEventListener("keydown", (ev: KeyboardEvent) => {
+            if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "f") {
+              ev.preventDefault();
+              const sel = doc.defaultView?.getSelection()?.toString().trim() ?? "";
+              const prefill = sel && sel.length <= 120 && !sel.includes("\n") ? sel : undefined;
+              openSearchSidebarRef.current(prefill);
+            }
+          });
+        }) as EventListener);
 
         // Apply initial styles
         const currentAppearance = appearanceRef.current;
@@ -336,6 +834,14 @@ export function EpubReader({
           } else if (detail.location?.current) {
             setLocationLabel(`Loc ${detail.location.current}`);
           }
+
+          const secIdx =
+            typeof detail.index === "number"
+              ? detail.index
+              : view.renderer?.getContents?.()?.[0]?.index;
+          if (typeof secIdx === "number") {
+            setCurrentSectionKey(`epub-section-${secIdx}`);
+          }
         }) as EventListener);
 
         setIsBookLoaded(true);
@@ -379,10 +885,144 @@ export function EpubReader({
     };
   }, [initialFile, book?.id, book?.resourceLink, loadEpub]);
 
-  // Handle keyboard navigation
+  // Full-book search callbacks (foliate-js view.search)
+  const flatSearchHits = useMemo(
+    () => searchGroups.flatMap((group) => group.hits),
+    [searchGroups],
+  );
+
+  const clearBookSearch = useCallback(() => {
+    searchSeqRef.current += 1;
+    viewRef.current?.clearSearch?.();
+    setSearchQuery("");
+    setSearchGroups([]);
+    setSearchProgress(0);
+    setActiveSearchHitIndex(-1);
+    setIsSearchingBook(false);
+  }, []);
+
+  const runBookSearch = useCallback(async (rawQuery: string, matchCase: boolean) => {
+    const view = viewRef.current;
+    const trimmed = rawQuery.trim();
+    const seq = ++searchSeqRef.current;
+
+    if (!view || !trimmed) {
+      view?.clearSearch?.();
+      setSearchGroups([]);
+      setSearchProgress(0);
+      setActiveSearchHitIndex(-1);
+      setIsSearchingBook(false);
+      return;
+    }
+
+    setIsSearchingBook(true);
+    setSearchProgress(0);
+    setSearchGroups([]);
+    setActiveSearchHitIndex(-1);
+
+    const groups: EpubSearchGroup[] = [];
+    let runningIndex = 0;
+
+    try {
+      for await (const result of view.search({ query: trimmed, matchCase })) {
+        if (searchSeqRef.current !== seq) return;
+        if (result === "done") break;
+        if ("progress" in result) {
+          setSearchProgress(result.progress);
+        } else if ("subitems" in result && result.subitems.length > 0) {
+          const chapterLabel = (result.label || "Untitled Section").trim();
+          const hits: EpubSearchHit[] = result.subitems.map((sub) => ({
+            cfi: sub.cfi,
+            excerpt: sub.excerpt,
+            chapterLabel,
+            flatIndex: runningIndex++,
+          }));
+          groups.push({ label: chapterLabel, hits });
+          setSearchGroups([...groups]);
+        }
+      }
+    } catch (err) {
+      if (searchSeqRef.current === seq) {
+        console.warn("EPUB search failed:", err);
+      }
+    } finally {
+      if (searchSeqRef.current === seq) {
+        setIsSearchingBook(false);
+        setSearchProgress(1);
+      }
+    }
+  }, []);
+
+  const jumpToSearchHit = useCallback(
+    (hit: EpubSearchHit) => {
+      setActiveSearchHitIndex(hit.flatIndex);
+      void viewRef.current?.goTo(hit.cfi);
+    },
+    [],
+  );
+
+  const stepSearchHit = useCallback(
+    (delta: number) => {
+      if (flatSearchHits.length === 0) return;
+      const base = activeSearchHitIndex < 0 ? (delta > 0 ? -1 : 0) : activeSearchHitIndex;
+      const nextIdx = (base + delta + flatSearchHits.length) % flatSearchHits.length;
+      const target = flatSearchHits[nextIdx];
+      if (target) {
+        jumpToSearchHit(target);
+      }
+    },
+    [activeSearchHitIndex, flatSearchHits, jumpToSearchHit],
+  );
+
+  const openSearchSidebar = useCallback(
+    (initialQuery?: string) => {
+      setSidebarOpenRequest((prev) => ({ tab: "search", seq: (prev?.seq ?? 0) + 1 }));
+      if (initialQuery !== undefined) {
+        setSearchQuery(initialQuery);
+        void runBookSearch(initialQuery, searchMatchCase);
+      }
+      window.requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      });
+    },
+    [runBookSearch, searchMatchCase],
+  );
+
+  openSearchSidebarRef.current = openSearchSidebar;
+
+  // Debounce search as user types in the Search sidebar tab
+  useEffect(() => {
+    if (!isBookLoaded) return;
+    if (!searchQuery.trim()) {
+      searchSeqRef.current += 1;
+      viewRef.current?.clearSearch?.();
+      setSearchGroups([]);
+      setSearchProgress(0);
+      setActiveSearchHitIndex(-1);
+      setIsSearchingBook(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void runBookSearch(searchQuery, searchMatchCase);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [isBookLoaded, runBookSearch, searchMatchCase, searchQuery]);
+
+  const contextMenuExtraDocs = useMemo(
+    () => (contextMenu ? Array.from(activeIframeDocsRef.current) : []),
+    [contextMenu],
+  );
+
+  // Handle keyboard navigation & Ctrl+F
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!viewRef.current || !isBookLoaded) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        openSearchSidebar();
+        return;
+      }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
@@ -404,7 +1044,7 @@ export function EpubReader({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isBookLoaded]);
+  }, [isBookLoaded, openSearchSidebar]);
 
   // Add / toggle bookmark at current CFI
   const handleToggleBookmark = async () => {
@@ -518,10 +1158,185 @@ export function EpubReader({
       onBack={onBack}
       appearance={appearance}
       onAppearanceChange={setAppearance}
-      sidebarWidth={300}
+      headerExtraActions={
+        <>
+          <button
+            type="button"
+            className={readerShellIconButtonClass}
+            disabled={!isBookLoaded || isLoading}
+            onClick={() => openSearchSidebar()}
+            title="Search in Book (Ctrl+F)"
+            aria-label="Search in book"
+          >
+            <SearchIcon size={17} />
+          </button>
+          <ReaderTranslationControl
+            theme={appearance.theme}
+            status={translationStatus}
+            isCheckingStatus={isCheckingTranslation}
+            languages={translationLanguages}
+            targetLang={targetLang}
+            onTargetLangChange={setTargetLang}
+            displayMode={translationMode}
+            onDisplayModeChange={setTranslationMode}
+            isTranslating={isTranslating}
+            progress={translationProgress}
+            hasTranslation={hasSectionTranslation}
+            isCached={isSectionTranslationCached}
+            bookTranslationCount={bookTranslationCount}
+            isClearing={isClearingTranslation}
+            error={translationError}
+            disabled={!isBookLoaded || isLoading}
+            actionLabel="Translate Section"
+            onTranslate={(force) => void handleTranslateSection(force)}
+            onCancel={handleCancelTranslation}
+            onClearCurrent={handleClearCurrentTranslation}
+            onClearAll={book?.id ? handleClearAllTranslations : undefined}
+            onRecheck={() => void recheckTranslation()}
+            onOpenSettings={onOpenTranslationSettings}
+          />
+        </>
+      }
+      sidebarWidth={310}
+      sidebarOpenRequest={sidebarOpenRequest}
       bookmarkTitle="Bookmark Current Page"
       onToggleBookmark={handleToggleBookmark}
       contentsTabLabel="Contents"
+      searchTabLabel={
+        flatSearchHits.length > 0 ? `Search (${flatSearchHits.length})` : "Search"
+      }
+      searchPanel={
+        <>
+          <div className={styles.SearchControls}>
+            <div className={styles.SearchInputRow}>
+              <input
+                ref={searchInputRef}
+                type="text"
+                className={styles.SidebarFilterInput}
+                placeholder="Search in book…"
+                value={searchQuery}
+                disabled={!isBookLoaded}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (flatSearchHits.length > 0) {
+                      stepSearchHit(e.shiftKey ? -1 : 1);
+                    } else if (searchQuery.trim()) {
+                      void runBookSearch(searchQuery, searchMatchCase);
+                    }
+                  } else if (e.key === "Escape" && searchQuery) {
+                    e.preventDefault();
+                    clearBookSearch();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className={`${styles.SearchOptionBtn} ${
+                  searchMatchCase ? styles.SearchOptionBtnActive : ""
+                }`}
+                onClick={() => setSearchMatchCase((v) => !v)}
+                title="Match Case"
+                aria-label="Match case"
+                aria-pressed={searchMatchCase}
+              >
+                Aa
+              </button>
+              {searchQuery && (
+                <button
+                  type="button"
+                  className={styles.SearchOptionBtn}
+                  onClick={clearBookSearch}
+                  title="Clear Search"
+                  aria-label="Clear search"
+                >
+                  <XIcon size={13} />
+                </button>
+              )}
+            </div>
+
+            {isSearchingBook && (
+              <div className={styles.SearchProgressTrack}>
+                <div
+                  className={styles.SearchProgressFill}
+                  style={{ width: `${Math.max(5, Math.round(searchProgress * 100))}%` }}
+                />
+              </div>
+            )}
+
+            {searchQuery.trim() && (
+              <div className={styles.SearchMetaRow}>
+                <span>
+                  {isSearchingBook
+                    ? `Searching… (${flatSearchHits.length} found)`
+                    : flatSearchHits.length > 0
+                      ? activeSearchHitIndex >= 0
+                        ? `${activeSearchHitIndex + 1} / ${flatSearchHits.length} matches`
+                        : `${flatSearchHits.length} ${
+                            flatSearchHits.length === 1 ? "match" : "matches"
+                          }`
+                      : "No matches"}
+                </span>
+                <div className={styles.SearchStepGroup}>
+                  <button
+                    type="button"
+                    className={styles.SearchOptionBtn}
+                    disabled={flatSearchHits.length === 0}
+                    onClick={() => stepSearchHit(-1)}
+                    title="Previous Match (Shift+Enter)"
+                    aria-label="Previous match"
+                  >
+                    <ChevronUpIcon size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.SearchOptionBtn}
+                    disabled={flatSearchHits.length === 0}
+                    onClick={() => stepSearchHit(1)}
+                    title="Next Match (Enter)"
+                    aria-label="Next match"
+                  >
+                    <ChevronDownIcon size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className={styles.SidebarContent}>
+            {!searchQuery.trim() ? (
+              <p className={styles.EmptyTocText}>
+                Type a word or phrase to search across the entire book.
+              </p>
+            ) : searchGroups.length > 0 ? (
+              searchGroups.map((group, gIdx) => (
+                <div key={`${group.label}-${gIdx}`} className={styles.SearchGroup}>
+                  <div className={styles.SearchGroupLabel}>{group.label}</div>
+                  {group.hits.map((hit) => (
+                    <button
+                      key={`${hit.cfi}-${hit.flatIndex}`}
+                      type="button"
+                      className={`${styles.SearchHitItem} ${
+                        activeSearchHitIndex === hit.flatIndex ? styles.SearchHitItemActive : ""
+                      }`}
+                      onClick={() => jumpToSearchHit(hit)}
+                    >
+                      <span className={styles.SearchExcerpt}>
+                        {hit.excerpt.pre}
+                        <mark className={styles.SearchExcerptMatch}>{hit.excerpt.match}</mark>
+                        {hit.excerpt.post}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ))
+            ) : !isSearchingBook ? (
+              <p className={styles.EmptyTocText}>No matches found for &ldquo;{searchQuery}&rdquo;.</p>
+            ) : null}
+          </div>
+        </>
+      }
       contentsPanel={
         <>
           <div className={styles.SidebarFilter}>
@@ -605,13 +1420,31 @@ export function EpubReader({
       progressPercent={Math.round(progressFraction * 100)}
       locationLabel={locationLabel || undefined}
       afterShell={
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".epub,application/epub+zip"
-          style={{ display: "none" }}
-          onChange={handleFileChange}
-        />
+        <>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".epub,application/epub+zip"
+            style={{ display: "none" }}
+            onChange={handleFileChange}
+          />
+          <ReaderContextMenu
+            menu={contextMenu}
+            theme={appearance.theme}
+            findLabel="Find in Book"
+            searchEngine={webSearchEngine}
+            onFind={(text) => openSearchSidebar(text)}
+            onDefine={(text) => setDictionaryText(text)}
+            onClose={() => setContextMenu(null)}
+            extraDocuments={contextMenuExtraDocs}
+          />
+          <ReaderDictionaryModal
+            text={dictionaryText}
+            theme={appearance.theme}
+            searchEngine={webSearchEngine}
+            onClose={() => setDictionaryText(null)}
+          />
+        </>
       }
     >
       {isLoading && (
@@ -678,6 +1511,24 @@ export function EpubReader({
           display: isBookLoaded && !isLoading ? "flex" : "none",
         }}
       >
+        {isTranslating && (
+          <div className={styles.TranslatingBanner}>
+            <Loader2Icon size={14} className="theia-spin" />
+            <span>
+              {translationProgress && translationProgress.total > 0
+                ? `Translating ${translationProgress.completed} / ${translationProgress.total}…`
+                : "Translating section…"}
+            </span>
+            <button
+              type="button"
+              className={styles.BannerStopBtn}
+              onClick={handleCancelTranslation}
+            >
+              Stop
+            </button>
+          </div>
+        )}
+
         {/* Left page turn button */}
         <button
           type="button"

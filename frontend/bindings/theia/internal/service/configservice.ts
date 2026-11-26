@@ -55,3 +55,17 @@ export function SetDarkMode(darkMode: boolean): $CancellablePromise<void> {
 export function SetReadingAppearance(appearance: $models.ReadingAppearance): $CancellablePromise<void> {
     return $Call.ByID(3937318903, appearance);
 }
+
+/**
+ * SetTranslationConfig updates only the Translation settings in config.json.
+ */
+export function SetTranslationConfig(cfg: $models.TranslationConfig): $CancellablePromise<void> {
+    return $Call.ByID(1244263688, cfg);
+}
+
+/**
+ * SetWebSearchEngine updates only the WebSearchEngine setting in config.json.
+ */
+export function SetWebSearchEngine(engine: string): $CancellablePromise<void> {
+    return $Call.ByID(3264906569, engine);
+}

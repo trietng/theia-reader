@@ -224,3 +224,178 @@
   font-size: 0.9rem;
   font-weight: 500;
 }
+
+.TranslatingBanner {
+  position: absolute;
+  top: 0.85rem;
+  right: 1rem;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 9999px;
+  background-color: var(--reader-surface-card);
+  border: 1px solid var(--reader-chrome-border);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--reader-primary);
+}
+
+.BannerStopBtn {
+  margin-left: 0.2rem;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  border: 1px solid var(--reader-chrome-border);
+  background: transparent;
+  color: var(--reader-text);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.BannerStopBtn:hover {
+  border-color: var(--reader-primary);
+  color: var(--reader-primary);
+}
+
+/* ── Sidebar Book Search Panel ── */
+.SearchControls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  border-bottom: 1px solid var(--reader-chrome-border);
+  flex-shrink: 0;
+}
+
+.SearchInputRow {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.SearchOptionBtn {
+  height: 28px;
+  min-width: 26px;
+  padding: 0 0.35rem;
+  border-radius: 4px;
+  border: 1px solid var(--reader-chrome-border);
+  background-color: var(--reader-surface-card);
+  color: var(--reader-muted);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.72rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.SearchOptionBtn:hover:not(:disabled) {
+  color: var(--reader-primary);
+  border-color: var(--reader-primary);
+}
+
+.SearchOptionBtn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.SearchOptionBtnActive {
+  background-color: var(--reader-primary-container);
+  color: var(--reader-primary);
+  border-color: var(--reader-primary);
+}
+
+.SearchProgressTrack {
+  width: 100%;
+  height: 3px;
+  border-radius: 9999px;
+  background-color: rgba(134, 115, 109, 0.2);
+  overflow: hidden;
+}
+
+.SearchProgressFill {
+  height: 100%;
+  background-color: var(--reader-primary);
+  transition: width 0.15s ease;
+}
+
+.SearchMetaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.72rem;
+  color: var(--reader-muted);
+}
+
+.SearchStepGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.SearchGroup {
+  margin-bottom: 0.65rem;
+}
+
+.SearchGroupLabel {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--reader-muted);
+  padding: 0.25rem 0.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.SearchHitItem {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.45rem 0.55rem;
+  margin-bottom: 2px;
+  border: none;
+  border-left: 2px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--reader-text);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.SearchHitItem:hover {
+  background-color: rgba(134, 115, 109, 0.12);
+}
+
+.SearchHitItemActive {
+  background-color: var(--reader-primary-container);
+  border-left-color: var(--reader-primary);
+}
+
+.SearchExcerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.SearchExcerptMatch {
+  background-color: rgba(217, 155, 58, 0.36);
+  color: inherit;
+  font-weight: 700;
+  padding: 0 2px;
+  border-radius: 3px;
+}

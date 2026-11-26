@@ -43,6 +43,7 @@ type OnlineNovelPlaylist struct {
 	Version             int               `json:"version"`
 	BookID              string            `json:"bookId"`
 	PluginID            string            `json:"pluginId"`
+	PluginLang          string            `json:"pluginLang"`
 	NovelPath           string            `json:"novelPath"`
 	NovelURL            string            `json:"novelUrl"`
 	Title               string            `json:"title"`
@@ -78,9 +79,10 @@ type OnlineChapterContent struct {
 
 // ImportOnlineNovelRequest carries metadata and initial chapters when adding an online novel to a shelf.
 type ImportOnlineNovelRequest struct {
-	ShelfID   string          `json:"shelfId"`
-	PluginID  string          `json:"pluginId"`
-	NovelPath string          `json:"novelPath"`
+	ShelfID    string          `json:"shelfId"`
+	PluginID   string          `json:"pluginId"`
+	PluginLang string          `json:"pluginLang"`
+	NovelPath  string          `json:"novelPath"`
 	SourceURL string          `json:"sourceUrl"`
 	Title     string          `json:"title"`
 	Author    string          `json:"author"`
@@ -415,10 +417,15 @@ func (s *OnlineSourcesService) ImportOnlineNovel(req ImportOnlineNovelRequest) (
 		})
 	}
 
+	pluginLang := strings.TrimSpace(req.PluginLang)
+	if pluginLang == "" {
+		pluginLang = s.getCachedPluginLanguage(pluginID)
+	}
 	playlist := OnlineNovelPlaylist{
 		Version:      playlistSchemaVer,
 		BookID:       savedBook.ID,
 		PluginID:     pluginID,
+		PluginLang:   pluginLang,
 		NovelPath:    novelPath,
 		NovelURL:     strings.TrimSpace(req.SourceURL),
 		Title:        savedBook.Title,
@@ -502,6 +509,9 @@ func (s *OnlineSourcesService) GetOnlineNovelPlaylist(bookID string) (OnlineNove
 	pl, err := loadPlaylistFile(novelDir, playlistPath)
 	if err != nil {
 		return OnlineNovelPlaylist{}, err
+	}
+	if strings.TrimSpace(pl.PluginLang) == "" && strings.TrimSpace(pl.PluginID) != "" {
+		pl.PluginLang = s.getCachedPluginLanguage(pl.PluginID)
 	}
 	return *pl, nil
 }

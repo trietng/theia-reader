@@ -1,0 +1,62 @@
+/* ========================================================================= */
+/* Reader Text-Selection Context Menu                                        */
+/* ========================================================================= */
+
+.Menu {
+  position: fixed;
+  z-index: 120;
+  min-width: 196px;
+  max-width: 260px;
+  padding: 0.3rem;
+  border-radius: 10px;
+  border: 1px solid var(--reader-chrome-border);
+  background-color: var(--reader-surface-card);
+  color: var(--reader-text);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+  font-family: "Hanken Grotesk", sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  user-select: none;
+}
+
+.Item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--reader-text);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.82rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.Item:hover:not(:disabled),
+.Item:focus-visible:not(:disabled) {
+  background-color: var(--reader-primary-container);
+  color: var(--reader-primary);
+  outline: none;
+}
+
+.Item:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.ItemIcon {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.Separator {
+  height: 1px;
+  margin: 0.2rem 0.35rem;
+  background-color: var(--reader-chrome-border);
+}

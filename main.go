@@ -42,6 +42,14 @@ func main() {
 		log.Fatal(err)
 	}
 
+	translationService, err := service.NewTranslationServiceWithDeps(configService, bookshelfService, onlineSourcesService)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer translationService.Close()
+
+	dictionaryService := service.NewDictionaryService(kvStore)
+
 	// application init
 	app := application.New(application.Options{
 		Name:        "Theia Reader",
@@ -50,6 +58,8 @@ func main() {
 			application.NewService(configService),
 			application.NewService(bookshelfService),
 			application.NewService(onlineSourcesService),
+			application.NewService(translationService),
+			application.NewService(dictionaryService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -57,6 +67,10 @@ func main() {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
+	})
+
+	service.AttachTranslationEventEmitter(translationService, func(name string, data any) {
+		app.Event.Emit(name, data)
 	})
 
 	// Create a new window with the necessary options.

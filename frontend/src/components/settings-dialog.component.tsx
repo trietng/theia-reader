@@ -1,5 +1,5 @@
 import { Tabs } from "@base-ui/react/tabs";
-import { Dialogs, System } from "@wailsio/runtime";
+import { Dialogs, Events, System } from "@wailsio/runtime";
 import {
   AlertCircleIcon,
   BookOpenIcon,
@@ -8,10 +8,12 @@ import {
   FolderOpenIcon,
   GlobeIcon,
   HardDriveIcon,
+  LanguagesIcon,
   LoaderCircleIcon,
   PlusIcon,
   RotateCcwIcon,
   SlidersHorizontalIcon,
+  SquareIcon,
   Trash2Icon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -19,14 +21,23 @@ import {
   BookshelfService,
   ConfigService,
   OnlineSourcesService,
+  TranslationService,
   type LNReaderCLICheckResult,
   type LNReaderCLIUpdateResult,
   type NodeCheckResult,
+  type SupportedTranslationLanguage,
+  type TranslationConfig,
+  type TranslationStatusResult,
 } from "../../bindings/theia/internal/service";
 import {
   DEFAULT_READING_APPEARANCE,
   normalizeReadingAppearance,
 } from "../hooks/use-reading-appearance";
+import {
+  normalizeWebSearchEngine,
+  WEB_SEARCH_ENGINES,
+  type WebSearchEngine,
+} from "../utils/web-search";
 import { Button } from "./button.component";
 import { Modal } from "./modal.component";
 import {
@@ -36,7 +47,36 @@ import {
 import { ToggleSwitch } from "./toggle-switch.component";
 import styles from "./settings-dialog.module.css";
 
-export type SettingsTab = "general" | "reading" | "online" | "storage";
+export type SettingsTab = "general" | "reading" | "online" | "translation" | "storage";
+
+interface TranslationDownloadProgressPayload {
+  kind: string;
+  active: boolean;
+  downloaded: number;
+  total: number;
+  percent: number;
+  message: string;
+  error: string;
+}
+
+function formatByteSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return "";
+  if (bytes >= 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
+  }
+  return `${Math.round(bytes / 1024)} KB`;
+}
+
+const BACKEND_LABELS: Record<string, string> = {
+  cpu: "CPU (Portable)",
+  vulkan: "Vulkan GPU",
+  cuda: "NVIDIA CUDA",
+  metal: "Apple Metal",
+  rocm: "AMD ROCm",
+};
 
 export interface SettingsDialogProps {
   open: boolean;
@@ -55,6 +95,7 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [appearance, setAppearance] = useState<ReadingAppearanceValue>(DEFAULT_READING_APPEARANCE);
+  const [webSearchEngine, setWebSearchEngine] = useState<WebSearchEngine>("google");
   const [configVersion, setConfigVersion] = useState("");
   const [paths, setPaths] = useState({
     configFile: "",
@@ -62,6 +103,7 @@ export function SettingsDialog({
     booksDir: "",
     coversDir: "",
     lnreaderDir: "",
+    translationDir: "",
   });
   const [nodeCheck, setNodeCheck] = useState<NodeCheckResult | null>(null);
   const [isCheckingNode, setIsCheckingNode] = useState(false);
@@ -80,6 +122,22 @@ export function SettingsDialog({
   const [newRepoUrl, setNewRepoUrl] = useState("");
   const [isSavingRepo, setIsSavingRepo] = useState(false);
   const [repoError, setRepoError] = useState("");
+
+  // Local Translation state
+  const [translationStatus, setTranslationStatus] = useState<TranslationStatusResult | null>(null);
+  const [isCheckingTranslation, setIsCheckingTranslation] = useState(false);
+  const [supportedLanguages, setSupportedLanguages] = useState<SupportedTranslationLanguage[]>([]);
+  const [selectedBackend, setSelectedBackend] = useState("cpu");
+  const [customModelPath, setCustomModelPath] = useState("");
+  const [savedCustomModelPath, setSavedCustomModelPath] = useState("");
+  const [customModelError, setCustomModelError] = useState("");
+  const [isInstallingRuntime, setIsInstallingRuntime] = useState(false);
+  const [isDownloadingModel, setIsDownloadingModel] = useState(false);
+  const [isDeletingModel, setIsDeletingModel] = useState(false);
+  const [translationError, setTranslationError] = useState("");
+  const [downloadProgress, setDownloadProgress] =
+    useState<TranslationDownloadProgressPayload | null>(null);
+
   const checkSeqRef = useRef(0);
 
   let isWindows = false;
@@ -169,6 +227,52 @@ export function SettingsDialog({
     }
   }, [loadPluginRepos]);
 
+  const runTranslationCheck = useCallback(async () => {
+    setIsCheckingTranslation(true);
+    setTranslationError("");
+    try {
+      const [status, langs] = await Promise.all([
+        TranslationService.GetTranslationStatus(),
+        TranslationService.GetSupportedTranslationLanguages().catch(() => null),
+      ]);
+      setTranslationStatus(status);
+      setSelectedBackend(status.config.backend || status.runtime.backend || "cpu");
+      const nextCustom = status.config.customModelPath ?? "";
+      setCustomModelPath(nextCustom);
+      setSavedCustomModelPath(nextCustom);
+      setCustomModelError(status.model.customModelError || "");
+      if (langs && langs.length > 0) {
+        setSupportedLanguages(langs);
+      }
+    } catch (err) {
+      setTranslationError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsCheckingTranslation(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    let unsub: (() => void) | undefined;
+    try {
+      unsub = Events.On("translation:download-progress", (ev) => {
+        const raw = Array.isArray(ev?.data) ? ev.data[0] : ev?.data;
+        if (!raw || typeof raw !== "object") return;
+        const p = raw as TranslationDownloadProgressPayload;
+        if (!p.active && !p.error) {
+          setDownloadProgress(null);
+        } else {
+          setDownloadProgress(p);
+        }
+      });
+    } catch {
+      // ignore outside Wails runtime
+    }
+    return () => {
+      unsub?.();
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) {
       checkSeqRef.current += 1;
@@ -184,14 +288,16 @@ export function SettingsDialog({
       BookshelfService.GetBooksDir(),
       BookshelfService.GetCoversDir(),
       OnlineSourcesService.GetLNReaderDir(),
+      TranslationService.GetTranslationDir(),
     ])
-      .then(([cfg, configFile, dbPath, booksDir, coversDir, lnreaderDir]) => {
+      .then(([cfg, configFile, dbPath, booksDir, coversDir, lnreaderDir, translationDir]) => {
         if (cancelled) return;
         setConfigVersion(cfg.version || "");
         if (cfg.readingAppearance) {
           setAppearance(normalizeReadingAppearance(cfg.readingAppearance, "paginated"));
         }
-        setPaths({ configFile, dbPath, booksDir, coversDir, lnreaderDir });
+        setWebSearchEngine(normalizeWebSearchEngine(cfg.webSearchEngine));
+        setPaths({ configFile, dbPath, booksDir, coversDir, lnreaderDir, translationDir });
         const nextBrowserPath = cfg.browserExecutablePath ?? "";
         setBrowserExecutablePath(nextBrowserPath);
         setSavedBrowserPath(nextBrowserPath);
@@ -202,17 +308,25 @@ export function SettingsDialog({
       });
 
     void runRuntimeChecks();
+    void runTranslationCheck();
 
     return () => {
       cancelled = true;
       checkSeqRef.current += 1;
     };
-  }, [open, initialTab, runRuntimeChecks]);
+  }, [open, initialTab, runRuntimeChecks, runTranslationCheck]);
 
   const handleAppearanceChange = (next: ReadingAppearanceValue) => {
     setAppearance(next);
     ConfigService.SetReadingAppearance(next).catch((err) => {
       console.warn("Failed to save default reading appearance:", err);
+    });
+  };
+
+  const handleWebSearchEngineChange = (next: WebSearchEngine) => {
+    setWebSearchEngine(next);
+    ConfigService.SetWebSearchEngine(next).catch((err) => {
+      console.warn("Failed to save web search engine:", err);
     });
   };
 
@@ -346,6 +460,130 @@ export function SettingsDialog({
     }
   };
 
+  const updateTranslationConfig = async (patch: Partial<TranslationConfig>) => {
+    const base: TranslationConfig = translationStatus?.config ?? {
+      backend: selectedBackend || "cpu",
+      customModelPath: savedCustomModelPath,
+      targetLanguage: "English",
+      contextSize: 4096,
+      idleTimeoutMinutes: 5,
+    };
+    const next: TranslationConfig = { ...base, ...patch };
+    await ConfigService.SetTranslationConfig(next);
+    if (patch.idleTimeoutMinutes !== undefined) {
+      await TranslationService.RefreshTranslationIdleTimer().catch(() => {});
+    }
+    await runTranslationCheck();
+  };
+
+  const handleInstallTranslationRuntime = async (backend: string) => {
+    if (isInstallingRuntime || isDownloadingModel) return;
+    setIsInstallingRuntime(true);
+    setTranslationError("");
+    setDownloadProgress({
+      kind: "runtime",
+      active: true,
+      downloaded: 0,
+      total: 0,
+      percent: 0,
+      message: `Downloading llama.cpp (${backend})…`,
+      error: "",
+    });
+    try {
+      await TranslationService.InstallTranslationRuntime(backend);
+      await runTranslationCheck();
+    } catch (err) {
+      setTranslationError(err instanceof Error ? err.message : String(err));
+      await runTranslationCheck();
+    } finally {
+      setIsInstallingRuntime(false);
+      setDownloadProgress(null);
+    }
+  };
+
+  const handleDownloadTranslationModel = async () => {
+    if (isInstallingRuntime || isDownloadingModel) return;
+    setIsDownloadingModel(true);
+    setTranslationError("");
+    setDownloadProgress({
+      kind: "model",
+      active: true,
+      downloaded: 0,
+      total: translationStatus?.model.managedSizeBytes ?? 1348432160,
+      percent: 0,
+      message: "Starting Hy-MT3-1.8B-Q4_K_M.gguf download…",
+      error: "",
+    });
+    try {
+      await TranslationService.DownloadTranslationModel();
+      await runTranslationCheck();
+    } catch (err) {
+      setTranslationError(err instanceof Error ? err.message : String(err));
+      await runTranslationCheck();
+    } finally {
+      setIsDownloadingModel(false);
+      setDownloadProgress(null);
+    }
+  };
+
+  const handleDeleteManagedModel = async () => {
+    if (isDeletingModel || isDownloadingModel) return;
+    setIsDeletingModel(true);
+    setTranslationError("");
+    try {
+      await TranslationService.DeleteManagedTranslationModel();
+      await runTranslationCheck();
+    } catch (err) {
+      setTranslationError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsDeletingModel(false);
+    }
+  };
+
+  const saveCustomModelPath = async (rawPath: string) => {
+    const trimmed = rawPath.trim();
+    setCustomModelPath(trimmed);
+    if (trimmed === savedCustomModelPath && !customModelError) return;
+    setCustomModelError("");
+    try {
+      if (trimmed !== "") {
+        const validation = await TranslationService.ValidateCustomModelPath(trimmed);
+        if (!validation.valid) {
+          setCustomModelError(validation.error || "Invalid GGUF model file.");
+        }
+      }
+      await updateTranslationConfig({ customModelPath: trimmed });
+      setSavedCustomModelPath(trimmed);
+    } catch (err) {
+      setCustomModelError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleBrowseCustomModel = async () => {
+    try {
+      const selected = await Dialogs.OpenFile({
+        Title: "Select GGUF Translation Model",
+        CanChooseFiles: true,
+        AllowsMultipleSelection: false,
+        Filters: [{ DisplayName: "GGUF Models", Pattern: "*.gguf" }],
+      });
+      if (typeof selected === "string" && selected.trim()) {
+        await saveCustomModelPath(selected);
+      }
+    } catch (err) {
+      setCustomModelError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleUnloadTranslationModel = async () => {
+    try {
+      await TranslationService.UnloadTranslationModel();
+      await runTranslationCheck();
+    } catch (err) {
+      setTranslationError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const nodeReady = Boolean(nodeCheck?.found && nodeCheck?.isSupported);
   const updateSummaryParts: string[] = [];
   if (updateCheck?.cliUpdateAvailable && updateCheck.latestVersion) {
@@ -394,6 +632,10 @@ export function SettingsDialog({
                 <GlobeIcon size={14} />
                 <span>Online Sources</span>
               </Tabs.Tab>
+              <Tabs.Tab value="translation" className={styles.TabTrigger}>
+                <LanguagesIcon size={14} />
+                <span>Translation</span>
+              </Tabs.Tab>
               <Tabs.Tab value="storage" className={styles.TabTrigger}>
                 <HardDriveIcon size={14} />
                 <span>Storage &amp; Data</span>
@@ -411,18 +653,43 @@ export function SettingsDialog({
                   </div>
                 </div>
 
-                <div className={styles.SettingRow}>
-                  <div>
-                    <p className={styles.SettingRowTitle}>Dark Mode</p>
-                    <p className={styles.SettingRowSub}>
-                      Switch workspace chrome between Light and Obsidian Velvet Dark.
-                    </p>
+                <div className={styles.RuntimeStack}>
+                  <div className={styles.SettingRow}>
+                    <div>
+                      <p className={styles.SettingRowTitle}>Dark Mode</p>
+                      <p className={styles.SettingRowSub}>
+                        Switch workspace chrome between Light and Obsidian Velvet Dark.
+                      </p>
+                    </div>
+                    <ToggleSwitch
+                      checked={isDarkMode}
+                      onCheckedChange={onDarkModeChange}
+                      ariaLabel="Toggle dark mode"
+                    />
                   </div>
-                  <ToggleSwitch
-                    checked={isDarkMode}
-                    onCheckedChange={onDarkModeChange}
-                    ariaLabel="Toggle dark mode"
-                  />
+
+                  <div className={styles.SettingRow}>
+                    <div>
+                      <p className={styles.SettingRowTitle}>Web Search Engine</p>
+                      <p className={styles.SettingRowSub}>
+                        Engine opened when using &ldquo;Search Web&rdquo; from reader text selection.
+                      </p>
+                    </div>
+                    <select
+                      className={styles.CompactSelect}
+                      aria-label="Web search engine"
+                      value={webSearchEngine}
+                      onChange={(e) =>
+                        handleWebSearchEngineChange(normalizeWebSearchEngine(e.target.value))
+                      }
+                    >
+                      {WEB_SEARCH_ENGINES.map((engine) => (
+                        <option key={engine.id} value={engine.id}>
+                          {engine.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               </Tabs.Panel>
 
@@ -806,6 +1073,390 @@ export function SettingsDialog({
                 </div>
               </Tabs.Panel>
 
+              <Tabs.Panel value="translation" className={styles.TabPanel}>
+                <div className={styles.PanelHeader}>
+                  <div>
+                    <h4 className={styles.PanelTitle}>Local Chapter Translation</h4>
+                    <p className={styles.PanelDesc}>
+                      Offline chapter translation powered by <code className={styles.InlineCode}>yzma</code>{" "}
+                      (llama.cpp) and <code className={styles.InlineCode}>Hy-MT3-1.8B-Q4_K_M</code> or your own GGUF model.
+                    </p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void runTranslationCheck()}
+                    disabled={isCheckingTranslation || isInstallingRuntime || isDownloadingModel}
+                  >
+                    <RotateCcwIcon size={12} />
+                    <span>Re-check</span>
+                  </Button>
+                </div>
+
+                <div className={styles.RuntimeStack}>
+                  {/* Card 1: llama.cpp Runtime */}
+                  <div className={styles.RuntimeCard}>
+                    <div className={styles.RuntimeCardHeader}>
+                      <div>
+                        <p className={styles.SettingRowTitle}>llama.cpp Runtime (yzma)</p>
+                        <p className={styles.SettingRowSub}>
+                          Downloads the pinned <code className={styles.InlineCode}>llama.cpp</code> shared
+                          library for local inference.
+                        </p>
+                      </div>
+                      {isCheckingTranslation && !translationStatus ? (
+                        <span className={`${styles.StatusPill} ${styles.StatusMuted}`}>
+                          <LoaderCircleIcon size={12} className="theia-spin" />
+                          <span>Checking</span>
+                        </span>
+                      ) : translationStatus?.runtime.installed ? (
+                        <span className={`${styles.StatusPill} ${styles.StatusOk}`}>
+                          <CheckCircle2Icon size={12} />
+                          <span>
+                            {translationStatus.runtime.version
+                              ? `${translationStatus.runtime.version} • ${translationStatus.runtime.backend}`
+                              : "Ready"}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className={`${styles.StatusPill} ${styles.StatusError}`}>
+                          <AlertCircleIcon size={12} />
+                          <span>Not Installed</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className={styles.RuntimeDetails}>
+                      <div className={styles.PathValue}>
+                        {translationStatus?.runtime.libDir || paths.translationDir || "—"}
+                      </div>
+
+                      <div className={styles.RuntimeActionRow}>
+                        <div className={styles.SelectInlineGroup}>
+                          <label className={styles.InlineLabel} htmlFor="translation-backend-select">
+                            Backend
+                          </label>
+                          <select
+                            id="translation-backend-select"
+                            className={styles.CompactSelect}
+                            value={selectedBackend}
+                            disabled={isInstallingRuntime || isDownloadingModel}
+                            onChange={(e) => setSelectedBackend(e.target.value)}
+                          >
+                            {(translationStatus?.runtime.availableBackends ?? ["cpu"]).map((b) => (
+                              <option key={b} value={b}>
+                                {BACKEND_LABELS[b] || b.toUpperCase()}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className={styles.RuntimeActions}>
+                          {isInstallingRuntime ? (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => void TranslationService.CancelTranslationDownload()}
+                            >
+                              <SquareIcon size={11} />
+                              <span>Cancel</span>
+                            </Button>
+                          ) : (
+                            <Button
+                              variant={
+                                !translationStatus?.runtime.installed ||
+                                translationStatus.runtime.backend !== selectedBackend
+                                  ? "primary"
+                                  : "secondary"
+                              }
+                              size="sm"
+                              disabled={isDownloadingModel}
+                              onClick={() => void handleInstallTranslationRuntime(selectedBackend)}
+                            >
+                              <DownloadIcon size={13} />
+                              <span>
+                                {!translationStatus?.runtime.installed
+                                  ? "Download Runtime"
+                                  : translationStatus.runtime.backend !== selectedBackend
+                                    ? `Switch to ${selectedBackend.toUpperCase()}`
+                                    : "Reinstall"}
+                              </span>
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+
+                      {isInstallingRuntime && downloadProgress?.kind === "runtime" && (
+                        <div className={styles.DownloadProgressBox}>
+                          <div className={styles.DownloadProgressMeta}>
+                            <span>{downloadProgress.message || "Downloading runtime…"}</span>
+                            {downloadProgress.total > 0 && (
+                              <span>
+                                {downloadProgress.percent}% ({formatByteSize(downloadProgress.downloaded)} /{" "}
+                                {formatByteSize(downloadProgress.total)})
+                              </span>
+                            )}
+                          </div>
+                          <div className={styles.DownloadProgressTrack}>
+                            <div
+                              className={styles.DownloadProgressFill}
+                              style={{ width: `${Math.max(4, downloadProgress.percent)}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Card 2: Translation Model (Managed Q4_K_M + Custom User GGUF) */}
+                  <div className={styles.RuntimeCard}>
+                    <div className={styles.RuntimeCardHeader}>
+                      <div>
+                        <p className={styles.SettingRowTitle}>Translation Model (GGUF)</p>
+                        <p className={styles.SettingRowSub}>
+                          Download <code className={styles.InlineCode}>Hy-MT3-1.8B-Q4_K_M.gguf</code> (~1.26 GB)
+                          or select your own local <code className={styles.InlineCode}>.gguf</code> file.
+                        </p>
+                      </div>
+                      {isCheckingTranslation && !translationStatus ? (
+                        <span className={`${styles.StatusPill} ${styles.StatusMuted}`}>
+                          <LoaderCircleIcon size={12} className="theia-spin" />
+                          <span>Checking</span>
+                        </span>
+                      ) : translationStatus?.model.ready ? (
+                        <span className={`${styles.StatusPill} ${styles.StatusOk}`}>
+                          <CheckCircle2Icon size={12} />
+                          <span>
+                            {translationStatus.model.source === "custom"
+                              ? "Custom GGUF"
+                              : "Hy-MT3 Q4_K_M"}
+                          </span>
+                        </span>
+                      ) : translationStatus?.model.customModelPath ? (
+                        <span className={`${styles.StatusPill} ${styles.StatusWarn}`}>
+                          <AlertCircleIcon size={12} />
+                          <span>Invalid Model</span>
+                        </span>
+                      ) : (
+                        <span className={`${styles.StatusPill} ${styles.StatusError}`}>
+                          <AlertCircleIcon size={12} />
+                          <span>Not Installed</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className={styles.RuntimeDetails}>
+                      {/* Managed Q4_K_M Download Row */}
+                      <div className={styles.RuntimeActionRow}>
+                        <div className={styles.RuntimeStatusText}>
+                          <p className={styles.RuntimeHint}>
+                            <strong>Managed model:</strong>{" "}
+                            {translationStatus?.model.managedInstalled
+                              ? `Hy-MT3-1.8B-Q4_K_M.gguf (${formatByteSize(
+                                  translationStatus.model.managedSizeBytes,
+                                )})`
+                              : "Hy-MT3-1.8B-Q4_K_M.gguf (~1.26 GB, 102 languages)"}
+                          </p>
+                        </div>
+                        <div className={styles.RuntimeActions}>
+                          {isDownloadingModel ? (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => void TranslationService.CancelTranslationDownload()}
+                            >
+                              <SquareIcon size={11} />
+                              <span>Cancel</span>
+                            </Button>
+                          ) : translationStatus?.model.managedInstalled ? (
+                            <Button
+                              variant="danger-outline"
+                              size="sm"
+                              disabled={isDeletingModel || isInstallingRuntime}
+                              onClick={() => void handleDeleteManagedModel()}
+                            >
+                              <Trash2Icon size={12} />
+                              <span>{isDeletingModel ? "Removing…" : "Remove"}</span>
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled={isInstallingRuntime}
+                              onClick={() => void handleDownloadTranslationModel()}
+                            >
+                              <DownloadIcon size={13} />
+                              <span>Download Model</span>
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+
+                      {isDownloadingModel && downloadProgress?.kind === "model" && (
+                        <div className={styles.DownloadProgressBox}>
+                          <div className={styles.DownloadProgressMeta}>
+                            <span>{downloadProgress.message || "Downloading model…"}</span>
+                            {downloadProgress.total > 0 && (
+                              <span>
+                                {downloadProgress.percent}% ({formatByteSize(downloadProgress.downloaded)} /{" "}
+                                {formatByteSize(downloadProgress.total)})
+                              </span>
+                            )}
+                          </div>
+                          <div className={styles.DownloadProgressTrack}>
+                            <div
+                              className={styles.DownloadProgressFill}
+                              style={{ width: `${Math.max(2, downloadProgress.percent)}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Custom User-Supplied GGUF Model Override */}
+                      <div className={styles.CustomModelSection}>
+                        <p className={styles.InlineLabel}>Custom Local GGUF Model (optional override)</p>
+                        <div className={styles.PathInputRow}>
+                          <input
+                            type="text"
+                            className={styles.PathInput}
+                            value={customModelPath}
+                            placeholder="Leave empty to use managed Hy-MT3-1.8B-Q4_K_M.gguf"
+                            aria-label="Custom GGUF model path"
+                            onChange={(e) => {
+                              setCustomModelPath(e.target.value);
+                              if (customModelError) setCustomModelError("");
+                            }}
+                            onBlur={() => void saveCustomModelPath(customModelPath)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void saveCustomModelPath(customModelPath);
+                              }
+                            }}
+                          />
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => void handleBrowseCustomModel()}
+                          >
+                            <FolderOpenIcon size={12} />
+                            <span>Browse…</span>
+                          </Button>
+                          {customModelPath.trim() !== "" && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => void saveCustomModelPath("")}
+                            >
+                              <span>Clear</span>
+                            </Button>
+                          )}
+                        </div>
+                        {customModelError ? (
+                          <p className={styles.RuntimeError}>{customModelError}</p>
+                        ) : translationStatus?.model.source === "custom" ? (
+                          <p className={styles.RuntimeHint}>
+                            Active custom model: {translationStatus.model.modelName} (
+                            {formatByteSize(translationStatus.model.sizeBytes)})
+                          </p>
+                        ) : null}
+                      </div>
+
+                      {translationError && <p className={styles.RuntimeError}>{translationError}</p>}
+                    </div>
+                  </div>
+
+                  {/* Card 3: Translation Defaults */}
+                  <div className={styles.RuntimeCard}>
+                    <div className={styles.RuntimeCardHeader}>
+                      <div>
+                        <p className={styles.SettingRowTitle}>Translation Defaults</p>
+                        <p className={styles.SettingRowSub}>
+                          Default target language and context window for chapter translation.
+                        </p>
+                      </div>
+                      {translationStatus?.modelLoaded && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void handleUnloadTranslationModel()}
+                        >
+                          <span>Unload from RAM</span>
+                        </Button>
+                      )}
+                    </div>
+
+                    <div className={styles.RuntimeDetails}>
+                      <div className={styles.DefaultsRow}>
+                        <div className={styles.SelectInlineGroup}>
+                          <label className={styles.InlineLabel} htmlFor="translation-lang-select">
+                            Default Target Language
+                          </label>
+                          <select
+                            id="translation-lang-select"
+                            className={styles.CompactSelect}
+                            value={translationStatus?.config.targetLanguage || "English"}
+                            onChange={(e) =>
+                              void updateTranslationConfig({ targetLanguage: e.target.value })
+                            }
+                          >
+                            {(supportedLanguages.length > 0
+                              ? supportedLanguages
+                              : [{ code: "en", name: "English", chineseName: "英语" }]
+                            ).map((lang) => (
+                              <option key={lang.code} value={lang.name}>
+                                {lang.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className={styles.SelectInlineGroup}>
+                          <label className={styles.InlineLabel} htmlFor="translation-ctx-select">
+                            Context Size
+                          </label>
+                          <select
+                            id="translation-ctx-select"
+                            className={styles.CompactSelect}
+                            value={translationStatus?.config.contextSize || 4096}
+                            onChange={(e) =>
+                              void updateTranslationConfig({ contextSize: Number(e.target.value) })
+                            }
+                          >
+                            <option value={2048}>2048 tokens</option>
+                            <option value={4096}>4096 tokens (Recommended)</option>
+                            <option value={8192}>8192 tokens</option>
+                          </select>
+                        </div>
+
+                        <div className={styles.SelectInlineGroup}>
+                          <label className={styles.InlineLabel} htmlFor="translation-idle-select">
+                            Auto-Unload After Idle
+                          </label>
+                          <select
+                            id="translation-idle-select"
+                            className={styles.CompactSelect}
+                            value={translationStatus?.config.idleTimeoutMinutes ?? 5}
+                            onChange={(e) =>
+                              void updateTranslationConfig({
+                                idleTimeoutMinutes: Number(e.target.value),
+                              })
+                            }
+                          >
+                            <option value={1}>1 minute</option>
+                            <option value={5}>5 minutes (Recommended)</option>
+                            <option value={15}>15 minutes</option>
+                            <option value={30}>30 minutes</option>
+                            <option value={60}>60 minutes</option>
+                            <option value={-1}>Never</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </Tabs.Panel>
+
               <Tabs.Panel value="storage" className={styles.TabPanel}>
                 <div className={styles.PanelHeader}>
                   <div>
@@ -836,6 +1487,10 @@ export function SettingsDialog({
                   <div className={styles.PathCard}>
                     <div className={styles.PathLabel}>Online Sources (@lnreader/cli)</div>
                     <div className={styles.PathValue}>{paths.lnreaderDir || "—"}</div>
+                  </div>
+                  <div className={styles.PathCard}>
+                    <div className={styles.PathLabel}>Local Translation (yzma &amp; GGUF Models)</div>
+                    <div className={styles.PathValue}>{paths.translationDir || "—"}</div>
                   </div>
                 </div>
               </Tabs.Panel>
