@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ConfigService,
   OnlineSourcesService,
   TranslationService,
   type ChapterTranslationResult,
@@ -27,14 +28,16 @@ import {
   getFontStack,
   useReadingAppearance,
 } from "../hooks/use-reading-appearance";
+import { splitBlocksToTTSSegments, useReaderTTS, type TTSSegment } from "../hooks/use-reader-tts";
 import { useTranslationStatus } from "../hooks/use-translation-status";
+import { useTTSStatus } from "../hooks/use-tts-status";
 import {
   applyDomSearchHighlights,
   clearDomSearchHighlights,
   findTextRangesInElement,
   scrollRangeIntoContainer,
 } from "../utils/dom-search";
-import { canUseDictionary } from "../utils/dictionary-eligibility";
+import { canUseDictionary, canUseTTS } from "../utils/dictionary-eligibility";
 import { useWebSearchEngine } from "../utils/web-search";
 import type { Book } from "./bookshelf.types";
 import { Button } from "./shared/button.component";
@@ -55,6 +58,7 @@ import {
   ReaderTranslationControl,
   type TranslationDisplayMode,
 } from "./reader-translation-control.component";
+import { ReaderTTSControl, ReaderTTSMiniPlayer } from "./reader-tts-control.component";
 import { Tooltip } from "./shared/tooltip.component";
 import styles from "./online-novel-reader.module.css";
 
@@ -901,6 +905,154 @@ export function OnlineNovelReader({
     return chapters.filter((ch) => ch.name.toLowerCase().includes(q));
   }, [chapters, tocFilter]);
 
+  // Local Read Aloud (TTS) state
+  const {
+    status: ttsStatus,
+    isChecking: isCheckingTTS,
+    recheck: recheckTTS,
+  } = useTTSStatus(translationRefreshKey);
+  const ttsHighlightElRef = useRef<HTMLElement | null>(null);
+  const ttsAutoAdvanceRef = useRef(false);
+
+  const clearTTSHighlight = useCallback(() => {
+    if (ttsHighlightElRef.current) {
+      ttsHighlightElRef.current.classList.remove("theia-tts-active");
+      ttsHighlightElRef.current = null;
+    }
+  }, []);
+
+  const highlightTTSSegment = useCallback((seg: TTSSegment) => {
+    if (ttsHighlightElRef.current && ttsHighlightElRef.current !== seg.element) {
+      ttsHighlightElRef.current.classList.remove("theia-tts-active");
+    }
+    if (seg.element) {
+      seg.element.classList.add("theia-tts-active");
+      ttsHighlightElRef.current = seg.element;
+      try {
+        seg.element.scrollIntoView({ behavior: "smooth", block: "center" });
+      } catch {
+        // ignore scroll errors
+      }
+    }
+  }, []);
+
+  const getTTSSegments = useCallback(() => {
+    const root = proseRef.current;
+    if (!root) return [];
+
+    if (translationMode === "bilingual" && translationResult?.bilingualHtml) {
+      const trNodes = Array.from(root.querySelectorAll<HTMLElement>(".theia-bilingual-tr"));
+      if (trNodes.length > 0) {
+        return splitBlocksToTTSSegments(
+          trNodes.map((el) => ({ text: el.textContent ?? "", element: el })),
+        );
+      }
+    }
+
+    const blockSelector = "p, h1, h2, h3, h4, h5, h6, li, blockquote";
+    const candidates = Array.from(root.querySelectorAll<HTMLElement>(blockSelector));
+    const blocks: Array<{ text: string; element: HTMLElement | null }> = [];
+    for (const el of candidates) {
+      if (el.classList.contains("theia-bilingual-orig")) continue;
+      if (el.querySelector(blockSelector)) continue;
+      const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+      if (text) blocks.push({ text, element: el });
+    }
+    if (blocks.length > 0) {
+      return splitBlocksToTTSSegments(blocks);
+    }
+
+    const rawLines = (root.innerText ?? "")
+      .split(/\r?\n+/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    return splitBlocksToTTSSegments(rawLines.map((text) => ({ text, element: null })));
+  }, [translationMode, translationResult?.bilingualHtml]);
+
+  const readerTTS = useReaderTTS({
+    jobKey: `online::${book.id}`,
+    getSegments: getTTSSegments,
+    onHighlightSegment: highlightTTSSegment,
+    onClearHighlight: clearTTSHighlight,
+    onSectionEnd: () => {
+      if (activeChapterIndex >= 0 && activeChapterIndex < chapters.length - 1) {
+        ttsAutoAdvanceRef.current = true;
+        handleNextChapter();
+      }
+    },
+    initialSpeed: ttsStatus?.config.speed || 1.0,
+    initialVoice: ttsStatus?.config.voice || "",
+    autoAdvance: ttsStatus?.config.autoAdvance ?? true,
+  });
+  const readerTTSStopRef = useRef(readerTTS.stop);
+  readerTTSStopRef.current = readerTTS.stop;
+  const readerTTSStartRef = useRef(readerTTS.start);
+  readerTTSStartRef.current = readerTTS.start;
+
+  useEffect(() => {
+    if (!ttsAutoAdvanceRef.current) {
+      readerTTSStopRef.current();
+    }
+  }, [book.id, activeChapterPath]);
+
+  useEffect(() => {
+    if (
+      ttsAutoAdvanceRef.current &&
+      !isLoadingChapter &&
+      chapterData &&
+      chapterData.path === activeChapterPath
+    ) {
+      ttsAutoAdvanceRef.current = false;
+      const timerId = window.setTimeout(() => {
+        readerTTSStartRef.current(0);
+      }, 160);
+      return () => window.clearTimeout(timerId);
+    }
+  }, [activeChapterPath, chapterData, isLoadingChapter]);
+
+  const ttsIneligibleReason = useMemo(() => {
+    if (
+      ttsStatus?.ready &&
+      !canUseTTS(
+        ttsStatus.englishOnly,
+        translationMode,
+        Boolean(translationResult?.translatedHtml),
+        targetLang,
+        pluginLang,
+      )
+    ) {
+      return "Managed Kokoro-82M supports English text only (translate to English or set a custom model)";
+    }
+    return null;
+  }, [
+    pluginLang,
+    targetLang,
+    translationMode,
+    translationResult?.translatedHtml,
+    ttsStatus?.englishOnly,
+    ttsStatus?.ready,
+  ]);
+
+  const handleTTSSpeedChange = useCallback(
+    (nextSpeed: number) => {
+      readerTTS.setSpeed(nextSpeed);
+      if (ttsStatus?.config) {
+        void ConfigService.SetTTSConfig({ ...ttsStatus.config, speed: nextSpeed }).catch(() => {});
+      }
+    },
+    [readerTTS, ttsStatus?.config],
+  );
+
+  const handleTTSVoiceChange = useCallback(
+    (nextVoice: string) => {
+      readerTTS.setVoice(nextVoice);
+      if (ttsStatus?.config) {
+        void ConfigService.SetTTSConfig({ ...ttsStatus.config, voice: nextVoice }).catch(() => {});
+      }
+    },
+    [readerTTS, ttsStatus?.config],
+  );
+
   const resolvedFontStack = getFontStack(appearance.fontFamily);
   const themeClass = getReaderThemeClass(appearance.theme);
 
@@ -1219,6 +1371,30 @@ export function OnlineNovelReader({
             onRecheck={() => void recheckTranslation()}
             onOpenSettings={onOpenTranslationSettings}
           />
+          <ReaderTTSControl
+            theme={appearance.theme}
+            status={ttsStatus}
+            isCheckingStatus={isCheckingTTS}
+            isActive={readerTTS.isActive}
+            isPlaying={readerTTS.isPlaying}
+            isPaused={readerTTS.isPaused}
+            isSynthesizing={readerTTS.isSynthesizing}
+            activeIndex={readerTTS.activeIndex}
+            totalSegments={readerTTS.totalSegments}
+            speed={readerTTS.speed}
+            voice={readerTTS.voice}
+            error={readerTTS.error}
+            disabled={!chapterData || isLoadingChapter}
+            ineligibleReason={ttsIneligibleReason}
+            onTogglePlayPause={readerTTS.togglePlayPause}
+            onStop={readerTTS.stop}
+            onPrev={readerTTS.prev}
+            onNext={readerTTS.next}
+            onSpeedChange={handleTTSSpeedChange}
+            onVoiceChange={handleTTSVoiceChange}
+            onRecheck={() => void recheckTTS()}
+            onOpenSettings={onOpenTranslationSettings}
+          />
           {activeChapterPath && (
             <Tooltip content="Refetch current chapter from source">
               <button
@@ -1405,7 +1581,27 @@ export function OnlineNovelReader({
             searchEngine={webSearchEngine}
             onFind={(text) => openFindBar(text)}
             onDefine={(text) => setDictionaryText(text)}
+            onReadFromHere={
+              ttsStatus?.ready && !ttsIneligibleReason
+                ? (text) => readerTTS.startFromSnippet(text)
+                : undefined
+            }
             onClose={() => setContextMenu(null)}
+          />
+
+          <ReaderTTSMiniPlayer
+            theme={appearance.theme}
+            isActive={readerTTS.isActive}
+            isPlaying={readerTTS.isPlaying}
+            isSynthesizing={readerTTS.isSynthesizing}
+            activeIndex={readerTTS.activeIndex}
+            totalSegments={readerTTS.totalSegments}
+            speed={readerTTS.speed}
+            onTogglePlayPause={readerTTS.togglePlayPause}
+            onPrev={readerTTS.prev}
+            onNext={readerTTS.next}
+            onStop={readerTTS.stop}
+            onSpeedChange={handleTTSSpeedChange}
           />
 
           <ReaderDictionaryModal

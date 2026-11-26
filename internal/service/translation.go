@@ -7,42 +7,24 @@ import (
 	"fmt"
 	"html"
 	"log/slog"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/hybridgroup/yzma/pkg/download"
 	"github.com/hybridgroup/yzma/pkg/llama"
 )
 
 const (
-	translationsDirName        = "translations"
-	EventTranslationModelState = "translation:model-state"
+	translationsDirName = "translations"
 )
-
-// TranslationModelStateEvent is emitted over Wails events when the local llama.cpp model loads or unloads.
-type TranslationModelStateEvent struct {
-	Loaded bool `json:"loaded"`
-}
 
 // SupportedTranslationLanguage describes a target language supported by Hy-MT3.
 type SupportedTranslationLanguage struct {
 	Code        string `json:"code"`
 	Name        string `json:"name"`
 	ChineseName string `json:"chineseName"`
-}
-
-// TranslationRuntimeCheckResult reports whether the llama.cpp shared library is installed.
-type TranslationRuntimeCheckResult struct {
-	Installed         bool     `json:"installed"`
-	Version           string   `json:"version"`
-	Backend           string   `json:"backend"`
-	LibDir            string   `json:"libDir"`
-	AvailableBackends []string `json:"availableBackends"`
-	Error             string   `json:"error"`
 }
 
 // TranslationModelCheckResult reports whether a valid GGUF model (custom or managed Q4_K_M) is available.
@@ -64,18 +46,11 @@ type TranslationModelCheckResult struct {
 
 // TranslationStatusResult is the combined readiness gate result checked by Settings and Readers.
 type TranslationStatusResult struct {
-	Ready       bool                          `json:"ready"`
-	Runtime     TranslationRuntimeCheckResult `json:"runtime"`
-	Model       TranslationModelCheckResult   `json:"model"`
-	Config      TranslationConfig             `json:"config"`
-	ModelLoaded bool                          `json:"modelLoaded"`
-}
-
-// CustomModelValidationResult reports the result of checking a user-supplied .gguf file path.
-type CustomModelValidationResult struct {
-	Valid     bool   `json:"valid"`
-	SizeBytes int64  `json:"sizeBytes"`
-	Error     string `json:"error"`
+	Ready       bool                        `json:"ready"`
+	Runtime     LLMRuntimeCheckResult       `json:"runtime"`
+	Model       TranslationModelCheckResult `json:"model"`
+	Config      TranslationConfig           `json:"config"`
+	ModelLoaded bool                        `json:"modelLoaded"`
 }
 
 // TranslationChapterProgress is emitted over Wails events as each paragraph/block finishes translating.
@@ -121,33 +96,24 @@ type storedChapterTranslation struct {
 	CreatedAt  int64              `json:"createdAt"`
 }
 
-// TranslationService manages llama.cpp runtime installation, Hy-MT3 / custom GGUF model loading,
-// and offline chapter/section translation with disk caching.
+// TranslationService manages Hy-MT3 / custom GGUF translation model loading and offline
+// chapter/section translation with disk caching, backed by the shared LLMRuntimeService.
 type TranslationService struct {
+	llmRuntime    *LLMRuntimeService
 	configService *ConfigService
 	bookshelf     *BookshelfService
 	onlineSources *OnlineSourcesService
-	httpClient    *http.Client
 
-	translationDir string
-	libDir         string
-	modelsDir      string
+	modelsDir string
 
 	emitMu    sync.RWMutex
 	emitEvent func(name string, data any)
 
-	dlMu     sync.Mutex
-	dlActive bool
-	dlCancel context.CancelFunc
-
 	jobMu      sync.Mutex
 	jobCancels map[string]context.CancelFunc
 
-	// Inference serialization & loaded yzma state
-	inferMu         sync.Mutex
+	// Loaded yzma translation model state (guarded by llmRuntime.LockInference + engineMu)
 	engineMu        sync.Mutex
-	llamaLibLoaded  bool
-	loadedLibDir    string
 	loadedModelPath string
 	loadedBackend   string
 	loadedCtxSize   int
@@ -156,56 +122,35 @@ type TranslationService struct {
 	llamaCtx        llama.Context
 	vocab           llama.Vocab
 	sampler         llama.Sampler
-	idleTimer       *time.Timer
 
 	// Testable hooks (injected in unit tests so tests are 100% offline with zero downloads)
-	installRuntimeFn func(ctx context.Context, libDir string, backend string) error
 	downloadModelFn  func(ctx context.Context, destPath string) error
 	translateBlockFn func(ctx context.Context, text string, targetLang string) (string, error)
-	detectBackendsFn func() []string
 }
 
-func getTranslationDir() (string, error) {
-	configDir, err := getConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(configDir, TranslationDirName), nil
-}
-
-// NewTranslationServiceWithDeps initializes TranslationService backed by ~/.theia-reader/translation.
+// NewTranslationServiceWithDeps initializes TranslationService backed by the shared LLMRuntimeService.
 func NewTranslationServiceWithDeps(
+	llmRuntime *LLMRuntimeService,
 	configService *ConfigService,
 	bookshelf *BookshelfService,
 	onlineSources *OnlineSourcesService,
 ) (*TranslationService, error) {
-	dir, err := getTranslationDir()
-	if err != nil {
-		return nil, err
+	if llmRuntime == nil {
+		return nil, errors.New("llmRuntime cannot be nil")
 	}
-	return NewTranslationServiceWithDir(dir, configService, bookshelf, onlineSources)
-}
-
-// NewTranslationServiceWithDir initializes TranslationService using a custom base directory (also used by tests).
-func NewTranslationServiceWithDir(
-	translationDir string,
-	configService *ConfigService,
-	bookshelf *BookshelfService,
-	onlineSources *OnlineSourcesService,
-) (*TranslationService, error) {
-	if err := os.MkdirAll(translationDir, 0755); err != nil {
-		return nil, fmt.Errorf("failed to create translation directory: %w", err)
+	modelsDir := llmRuntime.ModelsSubdir("translation")
+	if err := os.MkdirAll(modelsDir, 0755); err != nil {
+		return nil, fmt.Errorf("failed to create translation models directory: %w", err)
 	}
 	svc := &TranslationService{
-		configService:  configService,
-		bookshelf:      bookshelf,
-		onlineSources:  onlineSources,
-		httpClient:     &http.Client{Timeout: 0},
-		translationDir: translationDir,
-		libDir:         filepath.Join(translationDir, "lib"),
-		modelsDir:      filepath.Join(translationDir, "models"),
-		jobCancels:     make(map[string]context.CancelFunc),
+		llmRuntime:    llmRuntime,
+		configService: configService,
+		bookshelf:     bookshelf,
+		onlineSources: onlineSources,
+		modelsDir:     modelsDir,
+		jobCancels:    make(map[string]context.CancelFunc),
 	}
+	llmRuntime.RegisterSlot(LLMSlotTranslation, svc.unloadEngineLocked)
 	return svc, nil
 }
 
@@ -235,9 +180,9 @@ func (s *TranslationService) currentConfig() TranslationConfig {
 	return DefaultTranslationConfig()
 }
 
-// GetTranslationDir returns the root directory holding translation runtime libraries and managed models.
-func (s *TranslationService) GetTranslationDir() string {
-	return s.translationDir
+// GetTranslationModelsDir returns the directory holding managed translation GGUF models (~/.theia-reader/llm/models/translation).
+func (s *TranslationService) GetTranslationModelsDir() string {
+	return s.modelsDir
 }
 
 // GetSupportedTranslationLanguages returns the curated list of languages supported by Hy-MT3.
@@ -279,56 +224,6 @@ func (s *TranslationService) GetSupportedTranslationLanguages() []SupportedTrans
 		{Code: "bn", Name: "Bengali", ChineseName: "孟加拉语"},
 		{Code: "ta", Name: "Tamil", ChineseName: "泰米尔语"},
 		{Code: "ur", Name: "Urdu", ChineseName: "乌尔都语"},
-	}
-}
-
-func (s *TranslationService) availableBackends() []string {
-	if s.detectBackendsFn != nil {
-		return s.detectBackendsFn()
-	}
-	return detectHostBackends()
-}
-
-// CheckTranslationRuntime checks whether llama.cpp shared libraries are installed in ~/.theia-reader/translation/lib.
-func (s *TranslationService) CheckTranslationRuntime() TranslationRuntimeCheckResult {
-	cfg := s.currentConfig()
-	res := TranslationRuntimeCheckResult{
-		Installed:         false,
-		Backend:           cfg.Backend,
-		LibDir:            s.libDir,
-		AvailableBackends: s.availableBackends(),
-	}
-
-	if download.AlreadyInstalled(s.libDir) {
-		res.Installed = true
-		if rec, err := download.ReadInstallRecord(s.libDir); err == nil && rec != nil {
-			res.Version = rec.Tag
-			if rec.Processor != "" {
-				res.Backend = rec.Processor
-			}
-		}
-		if res.Version == "" {
-			if tag, _, err := download.ParsePinnedVersion(PinnedLlamaVersion); err == nil {
-				res.Version = tag
-			}
-		}
-	}
-
-	return res
-}
-
-// ValidateCustomModelPath validates that a user-supplied file exists and has a valid GGUF magic header.
-func (s *TranslationService) ValidateCustomModelPath(path string) CustomModelValidationResult {
-	size, err := ValidateGGUFFile(path)
-	if err != nil {
-		return CustomModelValidationResult{
-			Valid: false,
-			Error: err.Error(),
-		}
-	}
-	return CustomModelValidationResult{
-		Valid:     true,
-		SizeBytes: size,
 	}
 }
 
@@ -379,9 +274,9 @@ func (s *TranslationService) CheckTranslationModel() TranslationModelCheckResult
 	return res
 }
 
-// GetTranslationStatus returns the combined readiness state of the translation runtime and model.
+// GetTranslationStatus returns the combined readiness state of the shared runtime and translation model.
 func (s *TranslationService) GetTranslationStatus() TranslationStatusResult {
-	rt := s.CheckTranslationRuntime()
+	rt := s.llmRuntime.CheckRuntime()
 	mdl := s.CheckTranslationModel()
 	cfg := s.currentConfig()
 
@@ -398,116 +293,35 @@ func (s *TranslationService) GetTranslationStatus() TranslationStatusResult {
 	}
 }
 
-// InstallTranslationRuntime downloads the pinned llama.cpp shared library via yzma/pkg/download.
-func (s *TranslationService) InstallTranslationRuntime(backend string) (TranslationRuntimeCheckResult, error) {
-	normBackend := NormalizeTranslationConfig(TranslationConfig{Backend: backend}).Backend
-
-	s.dlMu.Lock()
-	if s.dlActive {
-		s.dlMu.Unlock()
-		return s.CheckTranslationRuntime(), errors.New("another translation download is already in progress")
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	s.dlActive = true
-	s.dlCancel = cancel
-	s.dlMu.Unlock()
-
-	defer func() {
-		cancel()
-		s.dlMu.Lock()
-		s.dlActive = false
-		s.dlCancel = nil
-		s.dlMu.Unlock()
-	}()
-
-	// Unload any active model before modifying shared libraries.
-	s.UnloadTranslationModel()
-
-	trLog := slog.Default().With("component", "translation")
-	trLog.Info("installing llama.cpp runtime", "backend", normBackend, "libDir", s.libDir)
-
-	// Persist selected backend in config.
-	if s.configService != nil {
-		cfg := s.currentConfig()
-		cfg.Backend = normBackend
-		_ = s.configService.SetTranslationConfig(cfg)
-	}
-
-	var err error
-	if s.installRuntimeFn != nil {
-		err = s.installRuntimeFn(ctx, s.libDir, normBackend)
-	} else {
-		err = defaultInstallTranslationRuntime(ctx, s.libDir, normBackend, func(p TranslationDownloadProgress) {
-			s.emit(EventTranslationDownloadProgress, p)
-		})
-	}
-
-	if err != nil {
-		trLog.Error("failed to install llama.cpp runtime", "backend", normBackend, "err", err)
-		s.emit(EventTranslationDownloadProgress, TranslationDownloadProgress{
-			Kind:   "runtime",
-			Active: false,
-			Error:  err.Error(),
-		})
-		res := s.CheckTranslationRuntime()
-		res.Error = err.Error()
-		return res, err
-	}
-
-	trLog.Info("llama.cpp runtime installed", "backend", normBackend)
-	s.emit(EventTranslationDownloadProgress, TranslationDownloadProgress{
-		Kind:    "runtime",
-		Active:  false,
-		Percent: 100,
-		Message: "Runtime installed",
-	})
-	return s.CheckTranslationRuntime(), nil
-}
-
 // DownloadTranslationModel downloads the managed Hy-MT3-1.8B-Q4_K_M.gguf model with SHA-256 verification.
 func (s *TranslationService) DownloadTranslationModel() (TranslationModelCheckResult, error) {
-	s.dlMu.Lock()
-	if s.dlActive {
-		s.dlMu.Unlock()
-		return s.CheckTranslationModel(), errors.New("another translation download is already in progress")
+	ctx, release, err := s.llmRuntime.AcquireDownload()
+	if err != nil {
+		return s.CheckTranslationModel(), err
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	s.dlActive = true
-	s.dlCancel = cancel
-	s.dlMu.Unlock()
-
-	defer func() {
-		cancel()
-		s.dlMu.Lock()
-		s.dlActive = false
-		s.dlCancel = nil
-		s.dlMu.Unlock()
-	}()
+	defer release()
 
 	destPath := filepath.Join(s.modelsDir, DefaultManagedModelName)
 	trLog := slog.Default().With("component", "translation")
 	trLog.Info("downloading managed translation model", "model", DefaultManagedModelName, "dest", destPath)
 
-	var err error
 	if s.downloadModelFn != nil {
 		err = s.downloadModelFn(ctx, destPath)
 	} else {
-		err = defaultDownloadManagedModel(
-			ctx,
-			s.httpClient,
-			DefaultManagedModelURL,
-			destPath,
-			DefaultManagedModelSHA256,
-			func(p TranslationDownloadProgress) {
-				s.emit(EventTranslationDownloadProgress, p)
+		err = s.llmRuntime.DownloadManagedFiles(ctx, "translation-model", []ManagedModelFileSpec{
+			{
+				URL:            DefaultManagedModelURL,
+				DestPath:       destPath,
+				ExpectedSHA256: DefaultManagedModelSHA256,
+				ExpectedBytes:  DefaultManagedModelBytes,
 			},
-		)
+		})
 	}
 
 	if err != nil {
 		trLog.Error("managed translation model download failed", "model", DefaultManagedModelName, "err", err)
-		s.emit(EventTranslationDownloadProgress, TranslationDownloadProgress{
-			Kind:   "model",
+		s.llmRuntime.EmitDownloadProgress(LLMDownloadProgress{
+			Kind:   "translation-model",
 			Active: false,
 			Error:  err.Error(),
 		})
@@ -517,8 +331,8 @@ func (s *TranslationService) DownloadTranslationModel() (TranslationModelCheckRe
 	}
 
 	trLog.Info("managed translation model downloaded", "model", DefaultManagedModelName)
-	s.emit(EventTranslationDownloadProgress, TranslationDownloadProgress{
-		Kind:       "model",
+	s.llmRuntime.EmitDownloadProgress(LLMDownloadProgress{
+		Kind:       "translation-model",
 		Active:     false,
 		Downloaded: DefaultManagedModelBytes,
 		Total:      DefaultManagedModelBytes,
@@ -528,25 +342,13 @@ func (s *TranslationService) DownloadTranslationModel() (TranslationModelCheckRe
 	return s.CheckTranslationModel(), nil
 }
 
-// CancelTranslationDownload aborts any active runtime or model download.
-func (s *TranslationService) CancelTranslationDownload() bool {
-	s.dlMu.Lock()
-	cancel := s.dlCancel
-	s.dlMu.Unlock()
-	if cancel != nil {
-		cancel()
-		return true
-	}
-	return false
-}
-
 // DeleteManagedTranslationModel deletes the managed Hy-MT3-1.8B-Q4_K_M.gguf file to free disk space.
 func (s *TranslationService) DeleteManagedTranslationModel() (TranslationModelCheckResult, error) {
 	managedPath := filepath.Join(s.modelsDir, DefaultManagedModelName)
 
 	s.engineMu.Lock()
 	isLoaded := s.loadedModelPath == managedPath && s.model != 0
-	s.engineMu.Unlock()	
+	s.engineMu.Unlock()
 	if isLoaded {
 		s.UnloadTranslationModel()
 	}
@@ -558,20 +360,13 @@ func (s *TranslationService) DeleteManagedTranslationModel() (TranslationModelCh
 	return s.CheckTranslationModel(), nil
 }
 
-// UnloadTranslationModel frees the currently loaded llama.cpp model and context from memory.
+// UnloadTranslationModel frees the currently loaded translation model and context from memory.
 func (s *TranslationService) UnloadTranslationModel() bool {
-	s.inferMu.Lock()
-	defer s.inferMu.Unlock()
-	return s.unloadEngineLocked()
+	return s.llmRuntime.UnloadModelSlot(LLMSlotTranslation)
 }
 
 func (s *TranslationService) unloadEngineLocked() bool {
 	s.engineMu.Lock()
-
-	if s.idleTimer != nil {
-		s.idleTimer.Stop()
-		s.idleTimer = nil
-	}
 
 	hadModel := s.model != 0 || s.llamaCtx != 0
 	if s.sampler != 0 {
@@ -593,15 +388,13 @@ func (s *TranslationService) unloadEngineLocked() bool {
 
 	if hadModel {
 		slog.Default().With("component", "translation").Info("unloaded translation model from memory")
-		s.emit(EventTranslationModelState, TranslationModelStateEvent{Loaded: false})
+		s.llmRuntime.SetSlotLoaded(LLMSlotTranslation, false)
 	}
 	return hadModel
 }
 
-// Close releases all llama.cpp resources cleanly on application shutdown.
+// Close cancels active translation jobs and unloads the translation model slot.
 func (s *TranslationService) Close() {
-	s.CancelTranslationDownload()
-
 	s.jobMu.Lock()
 	for k, cancel := range s.jobCancels {
 		cancel()
@@ -609,38 +402,7 @@ func (s *TranslationService) Close() {
 	}
 	s.jobMu.Unlock()
 
-	s.inferMu.Lock()
-	defer s.inferMu.Unlock()
-	s.unloadEngineLocked()
-
-	s.engineMu.Lock()
-	if s.llamaLibLoaded {
-		llama.Close()
-		s.llamaLibLoaded = false
-		s.loadedLibDir = ""
-	}
-	s.engineMu.Unlock()
-}
-
-func (s *TranslationService) resetIdleTimerLocked() {
-	mins := s.currentConfig().IdleTimeoutMinutes
-	s.engineMu.Lock()
-	defer s.engineMu.Unlock()
-	if s.idleTimer != nil {
-		s.idleTimer.Stop()
-		s.idleTimer = nil
-	}
-	if mins <= 0 || (s.model == 0 && s.llamaCtx == 0) {
-		return
-	}
-	s.idleTimer = time.AfterFunc(time.Duration(mins)*time.Minute, func() {
-		s.UnloadTranslationModel()
-	})
-}
-
-// RefreshTranslationIdleTimer applies the latest IdleTimeoutMinutes setting to an already-loaded model.
-func (s *TranslationService) RefreshTranslationIdleTimer() {
-	s.resetIdleTimerLocked()
+	s.UnloadTranslationModel()
 }
 
 func (s *TranslationService) ensureEngineLoadedLocked(status TranslationStatusResult) error {
@@ -652,10 +414,8 @@ func (s *TranslationService) ensureEngineLoadedLocked(status TranslationStatusRe
 	}
 
 	s.engineMu.Lock()
-	alreadyMatches := s.llamaLibLoaded &&
-		s.model != 0 &&
+	alreadyMatches := s.model != 0 &&
 		s.llamaCtx != 0 &&
-		s.loadedLibDir == s.libDir &&
 		s.loadedModelPath == targetModelPath &&
 		s.loadedBackend == targetBackend &&
 		s.loadedCtxSize == targetCtxSize
@@ -668,22 +428,8 @@ func (s *TranslationService) ensureEngineLoadedLocked(status TranslationStatusRe
 	// Free existing model/context before reloading.
 	s.unloadEngineLocked()
 
-	s.engineMu.Lock()
-	needLoadLib := !s.llamaLibLoaded || s.loadedLibDir != s.libDir
-	s.engineMu.Unlock()
-
-	if needLoadLib {
-		if err := llama.Load(s.libDir); err != nil {
-			return fmt.Errorf("failed to load llama.cpp shared library from %s: %w", s.libDir, err)
-		}
-		llama.LogSet(llama.LogSilent())
-		if err := llama.Init(); err != nil {
-			return fmt.Errorf("failed to initialize llama.cpp backend: %w", err)
-		}
-		s.engineMu.Lock()
-		s.llamaLibLoaded = true
-		s.loadedLibDir = s.libDir
-		s.engineMu.Unlock()
+	if err := s.llmRuntime.EnsureLibraryLoaded(false); err != nil {
+		return err
 	}
 
 	mParams := llama.ModelDefaultParams()
@@ -746,7 +492,7 @@ func (s *TranslationService) ensureEngineLoadedLocked(status TranslationStatusRe
 		"ctxSize", targetCtxSize,
 		"arch", s.loadedArch,
 	)
-	s.emit(EventTranslationModelState, TranslationModelStateEvent{Loaded: true})
+	s.llmRuntime.SetSlotLoaded(LLMSlotTranslation, true)
 	return nil
 }
 
@@ -792,8 +538,8 @@ func (s *TranslationService) translateSingleBlock(
 		return s.translateBlockFn(ctx, text, targetLang)
 	}
 
-	s.inferMu.Lock()
-	defer s.inferMu.Unlock()
+	s.llmRuntime.LockInference()
+	defer s.llmRuntime.UnlockInference()
 
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -801,7 +547,7 @@ func (s *TranslationService) translateSingleBlock(
 	if err := s.ensureEngineLoadedLocked(status); err != nil {
 		return "", err
 	}
-	defer s.resetIdleTimerLocked()
+	defer s.llmRuntime.TouchSlot(LLMSlotTranslation)
 
 	mem, err := llama.GetMemory(s.llamaCtx)
 	if err == nil {

@@ -34,7 +34,7 @@ func writeFakeLlamaLib(t *testing.T, libDir string) {
 	}
 }
 
-func newTestTranslationEnv(t *testing.T) (*TranslationService, *ConfigService, *BookshelfService, *OnlineSourcesService) {
+func newTestTranslationEnv(t *testing.T) (*LLMRuntimeService, *TranslationService, *ConfigService, *BookshelfService, *OnlineSourcesService) {
 	t.Helper()
 	root := t.TempDir()
 	cfgSvc, err := NewConfigServiceWithDir(filepath.Join(root, "config"))
@@ -52,14 +52,20 @@ func newTestTranslationEnv(t *testing.T) (*TranslationService, *ConfigService, *
 		t.Fatalf("NewOnlineSourcesServiceWithDirAndBookshelf failed: %v", err)
 	}
 
-	trSvc, err := NewTranslationServiceWithDir(filepath.Join(root, "translation"), cfgSvc, bsSvc, onlineSvc)
+	llmSvc, err := NewLLMRuntimeServiceWithDir(filepath.Join(root, "llm"), cfgSvc)
 	if err != nil {
-		t.Fatalf("NewTranslationServiceWithDir failed: %v", err)
+		t.Fatalf("NewLLMRuntimeServiceWithDir failed: %v", err)
 	}
-	trSvc.detectBackendsFn = func() []string { return []string{"cpu", "vulkan"} }
+	llmSvc.detectBackendsFn = func() []string { return []string{"cpu", "vulkan"} }
+	t.Cleanup(func() { llmSvc.Close() })
+
+	trSvc, err := NewTranslationServiceWithDeps(llmSvc, cfgSvc, bsSvc, onlineSvc)
+	if err != nil {
+		t.Fatalf("NewTranslationServiceWithDeps failed: %v", err)
+	}
 	t.Cleanup(func() { trSvc.Close() })
 
-	return trSvc, cfgSvc, bsSvc, onlineSvc
+	return llmSvc, trSvc, cfgSvc, bsSvc, onlineSvc
 }
 
 func TestTranslationPromptsAndWrapper(t *testing.T) {
@@ -115,7 +121,7 @@ func TestExtractAndRenderBlocksHTML(t *testing.T) {
 }
 
 func TestTranslationReadinessAndCustomModelPrecedence(t *testing.T) {
-	trSvc, cfgSvc, _, _ := newTestTranslationEnv(t)
+	llmSvc, trSvc, cfgSvc, _, _ := newTestTranslationEnv(t)
 
 	// Initially neither runtime nor model is installed.
 	status := trSvc.GetTranslationStatus()
@@ -123,18 +129,18 @@ func TestTranslationReadinessAndCustomModelPrecedence(t *testing.T) {
 		t.Fatalf("expected unready initial status, got %+v", status)
 	}
 
-	// ValidateCustomModelPath rejects missing and non-GGUF files.
-	if res := trSvc.ValidateCustomModelPath(filepath.Join(t.TempDir(), "missing.gguf")); res.Valid {
+	// ValidateCustomGGUFPath rejects missing and non-GGUF files.
+	if res := llmSvc.ValidateCustomGGUFPath(filepath.Join(t.TempDir(), "missing.gguf")); res.Valid {
 		t.Fatalf("expected missing file to fail validation")
 	}
 	badFile := filepath.Join(t.TempDir(), "bad.gguf")
 	_ = os.WriteFile(badFile, []byte("NOTG1234"), 0644)
-	if res := trSvc.ValidateCustomModelPath(badFile); res.Valid {
+	if res := llmSvc.ValidateCustomGGUFPath(badFile); res.Valid {
 		t.Fatalf("expected non-GGUF magic header to fail validation")
 	}
 
 	// Install fake runtime + fake managed Q4_K_M model via hooks (offline).
-	trSvc.installRuntimeFn = func(ctx context.Context, libDir string, backend string) error {
+	llmSvc.installRuntimeFn = func(ctx context.Context, libDir string, backend string) error {
 		writeFakeLlamaLib(t, libDir)
 		return nil
 	}
@@ -143,9 +149,9 @@ func TestTranslationReadinessAndCustomModelPrecedence(t *testing.T) {
 		return nil
 	}
 
-	rt, err := trSvc.InstallTranslationRuntime("vulkan")
+	rt, err := llmSvc.InstallRuntime("vulkan")
 	if err != nil || !rt.Installed {
-		t.Fatalf("InstallTranslationRuntime failed: %v, res=%+v", err, rt)
+		t.Fatalf("InstallRuntime failed: %v, res=%+v", err, rt)
 	}
 	mdl, err := trSvc.DownloadTranslationModel()
 	if err != nil || !mdl.Ready || mdl.Source != "managed" {
@@ -188,7 +194,7 @@ func TestTranslationReadinessAndCustomModelPrecedence(t *testing.T) {
 }
 
 func TestTranslateOnlineChapterAndSectionCaching(t *testing.T) {
-	trSvc, _, bsSvc, onlineSvc := newTestTranslationEnv(t)
+	_, trSvc, _, bsSvc, onlineSvc := newTestTranslationEnv(t)
 
 	// Setup a shelf and imported online novel with 1 cached chapter.
 	shelf, err := bsSvc.CreateBookshelf("Webnovels")
@@ -335,17 +341,23 @@ func TestTranslationService_ModelStateEvent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewConfigServiceWithDir: %v", err)
 	}
-	trSvc, err := NewTranslationServiceWithDir(filepath.Join(tmp, "translation"), cs, nil, nil)
+	llmSvc, err := NewLLMRuntimeServiceWithDir(filepath.Join(tmp, "llm"), cs)
 	if err != nil {
-		t.Fatalf("NewTranslationServiceWithDir: %v", err)
+		t.Fatalf("NewLLMRuntimeServiceWithDir: %v", err)
+	}
+	defer llmSvc.Close()
+
+	trSvc, err := NewTranslationServiceWithDeps(llmSvc, cs, nil, nil)
+	if err != nil {
+		t.Fatalf("NewTranslationServiceWithDeps: %v", err)
 	}
 	defer trSvc.Close()
 
-	var events []TranslationModelStateEvent
+	var events []LLMModelStateEvent
 	var mu sync.Mutex
-	AttachTranslationEventEmitter(trSvc, func(name string, data any) {
-		if name == EventTranslationModelState {
-			if ev, ok := data.(TranslationModelStateEvent); ok {
+	AttachLLMEventEmitter(llmSvc, func(name string, data any) {
+		if name == EventLLMModelState {
+			if ev, ok := data.(LLMModelStateEvent); ok {
 				mu.Lock()
 				events = append(events, ev)
 				mu.Unlock()

@@ -93,7 +93,9 @@ export interface ConfigData {
     "readingAppearance": ReadingAppearance;
     "browserExecutablePath": string;
     "webSearchEngine": string;
+    "llm": LLMConfig;
     "translation": TranslationConfig;
+    "tts": TTSConfig;
 }
 
 /**
@@ -179,6 +181,58 @@ export interface ImportOnlineNovelRequest {
 }
 
 /**
+ * LLMConfig holds shared local llama.cpp (yzma) runtime settings used by Translation and TTS.
+ */
+export interface LLMConfig {
+    "backend": string;
+
+    /**
+     * -1 = never unload, 1..120 = minutes (0 defaults to 5)
+     */
+    "idleTimeoutMinutes": number;
+}
+
+/**
+ * LLMDownloadProgress reports download progress for the shared runtime or any managed GGUF model.
+ */
+export interface LLMDownloadProgress {
+    /**
+     * "runtime" | "translation-model" | "tts-model"
+     */
+    "kind": string;
+    "active": boolean;
+    "downloaded": number;
+    "total": number;
+    "percent": number;
+    "message": string;
+    "error": string;
+}
+
+/**
+ * LLMRuntimeCheckResult reports whether the shared llama.cpp + libmtmd library is installed.
+ */
+export interface LLMRuntimeCheckResult {
+    "installed": boolean;
+    "version": string;
+    "backend": string;
+    "libDir": string;
+    "availableBackends": string[] | null;
+    "supportsAudioGen": boolean;
+    "error": string;
+}
+
+/**
+ * LLMStatusResult is the combined status of the shared local LLM runtime and loaded model slots.
+ */
+export interface LLMStatusResult {
+    "runtime": LLMRuntimeCheckResult;
+    "config": LLMConfig;
+    "modelLoaded": boolean;
+    "translationLoaded": boolean;
+    "ttsLoaded": boolean;
+}
+
+/**
  * LNReaderCLICheckResult describes whether both @lnreader/cli and @lnreader/cli-browser
  * are installed in ~/.theia-reader/lnreader.
  */
@@ -205,6 +259,16 @@ export interface LNReaderCLIUpdateResult {
     "browserUpdateAvailable": boolean;
     "updateAvailable": boolean;
     "error": string;
+}
+
+/**
+ * ManagedModelFileSpec describes a single GGUF file to download and verify.
+ */
+export interface ManagedModelFileSpec {
+    "URL": string;
+    "DestPath": string;
+    "ExpectedSHA256": string;
+    "ExpectedBytes": number;
 }
 
 /**
@@ -450,6 +514,82 @@ export interface SupportedTranslationLanguage {
 }
 
 /**
+ * TTSConfig holds local Read Aloud (TTS) settings (Kokoro-82M or custom GGUF + mmproj).
+ */
+export interface TTSConfig {
+    "customModelPath": string;
+    "customMmprojPath": string;
+    "voice": string;
+    "speed": number;
+    "autoAdvance": boolean;
+}
+
+/**
+ * TTSModelCheckResult reports whether a valid TTS model + mmproj GGUF pair is available.
+ */
+export interface TTSModelCheckResult {
+    "ready": boolean;
+
+    /**
+     * "custom" | "managed" | "none"
+     */
+    "source": string;
+    "modelPath": string;
+    "modelName": string;
+    "mmprojPath": string;
+    "mmprojName": string;
+    "sizeBytes": number;
+    "customModelPath": string;
+    "customModelValid": boolean;
+    "customModelError": string;
+    "customMmprojPath": string;
+    "customMmprojValid": boolean;
+    "customMmprojError": string;
+    "managedInstalled": boolean;
+    "managedModelName": string;
+    "managedMmprojName": string;
+    "managedSizeBytes": number;
+    "modelsDir": string;
+    "error": string;
+}
+
+/**
+ * TTSStatusResult is the combined readiness gate result checked by Settings and Readers.
+ */
+export interface TTSStatusResult {
+    "ready": boolean;
+    "runtime": LLMRuntimeCheckResult;
+    "model": TTSModelCheckResult;
+    "config": TTSConfig;
+    "modelLoaded": boolean;
+    "voices": string[] | null;
+    "englishOnly": boolean;
+}
+
+/**
+ * TTSSynthesizeRequest describes one speech synthesis segment.
+ */
+export interface TTSSynthesizeRequest {
+    "jobKey": string;
+    "text": string;
+    "voice": string;
+    "lang": string;
+}
+
+/**
+ * TTSSynthesizeResult holds synthesized WAV audio (base64) and timing metadata.
+ */
+export interface TTSSynthesizeResult {
+    "audioBase64": string;
+    "sampleRate": number;
+    "durationSec": number;
+    "cached": boolean;
+    "cancelled": boolean;
+    "errorCode": string;
+    "error": string;
+}
+
+/**
  * TranslationBlock represents a single structural unit extracted from a chapter or EPUB section.
  */
 export interface TranslationBlock {
@@ -462,18 +602,12 @@ export interface TranslationBlock {
 }
 
 /**
- * TranslationConfig holds local chapter translation settings (yzma / llama.cpp + GGUF model).
+ * TranslationConfig holds local chapter translation settings (Hy-MT3 / custom GGUF model).
  */
 export interface TranslationConfig {
-    "backend": string;
     "customModelPath": string;
     "targetLanguage": string;
     "contextSize": number;
-
-    /**
-     * -1 = never unload, 1..120 = minutes (0 defaults to 5)
-     */
-    "idleTimeoutMinutes": number;
 }
 
 /**
@@ -500,23 +634,11 @@ export interface TranslationModelCheckResult {
 }
 
 /**
- * TranslationRuntimeCheckResult reports whether the llama.cpp shared library is installed.
- */
-export interface TranslationRuntimeCheckResult {
-    "installed": boolean;
-    "version": string;
-    "backend": string;
-    "libDir": string;
-    "availableBackends": string[] | null;
-    "error": string;
-}
-
-/**
  * TranslationStatusResult is the combined readiness gate result checked by Settings and Readers.
  */
 export interface TranslationStatusResult {
     "ready": boolean;
-    "runtime": TranslationRuntimeCheckResult;
+    "runtime": LLMRuntimeCheckResult;
     "model": TranslationModelCheckResult;
     "config": TranslationConfig;
     "modelLoaded": boolean;

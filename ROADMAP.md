@@ -8,7 +8,7 @@ Potential features and improvements aligned with Theia Reader's local-first arch
 
 - [x] **Highlights & Margin Notes (EPUB)** — Multi-color CFI-based highlights with notes via `foliate-js`'s `addAnnotation` / `overlayer`, stored in SQLite alongside bookmarks, with Markdown export.
 - [x] **Additional E-book Formats** — Wire up import, multi-format storage, and metadata handling for formats bundled in `foliate-js`: **CBZ** (comics/manga), **MOBI/AZW/AZW3**, and **FB2/FB2.ZIP**.
-- [ ] **Read Aloud (TTS)** — Integrate `foliate-js`'s `tts.js` with sentence-level highlighting and auto-page-turn, backed by Web Speech API or a local TTS engine.
+- [x] **Read Aloud (TTS)** — Local offline Read Aloud via `llama.cpp` (`ggml-org/Kokoro-82M-GGUF` with built-in English G2P and multi-voice presets, plus custom GGUF + mmproj override), sharing the `llama.cpp` runtime and idle auto-unload lifecycle with local translation, with sentence chunking, lookahead pre-synthesis, active-segment highlighting, and floating mini-player in both EPUB and Online Novel readers.
 - [ ] **Reading Appearance Controls** — Page width/margin sliders, paragraph spacing controls, and custom local font selection (`.ttf`/`.otf`).
 - [ ] **Reading Time & Progress Stats** — Track daily reading sessions, reading speed, and estimated time remaining in the current chapter/book.
 

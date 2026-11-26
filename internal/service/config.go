@@ -75,40 +75,65 @@ func NormalizeReadingAppearance(a ReadingAppearance) ReadingAppearance {
 	return a
 }
 
-// TranslationConfig holds local chapter translation settings (yzma / llama.cpp + GGUF model).
-type TranslationConfig struct {
+// LLMConfig holds shared local llama.cpp (yzma) runtime settings used by Translation and TTS.
+type LLMConfig struct {
 	Backend            string `json:"backend"`
-	CustomModelPath    string `json:"customModelPath"`
-	TargetLanguage     string `json:"targetLanguage"`
-	ContextSize        int    `json:"contextSize"`
 	IdleTimeoutMinutes int    `json:"idleTimeoutMinutes"` // -1 = never unload, 1..120 = minutes (0 defaults to 5)
 }
 
-// DefaultTranslationConfig returns the default translation configuration.
-func DefaultTranslationConfig() TranslationConfig {
+// DefaultLLMConfig returns the default shared local LLM runtime settings.
+func DefaultLLMConfig() LLMConfig {
 	defaultBackend := "cpu"
 	if runtime.GOOS == "darwin" {
 		defaultBackend = "metal"
 	}
-	return TranslationConfig{
+	return LLMConfig{
 		Backend:            defaultBackend,
-		CustomModelPath:    "",
-		TargetLanguage:     "English",
-		ContextSize:        4096,
 		IdleTimeoutMinutes: 5,
+	}
+}
+
+// NormalizeLLMConfig validates and clamps LLMConfig fields.
+func NormalizeLLMConfig(c LLMConfig) LLMConfig {
+	def := DefaultLLMConfig()
+
+	switch strings.ToLower(strings.TrimSpace(c.Backend)) {
+	case "cpu", "vulkan", "cuda", "metal", "rocm":
+		c.Backend = strings.ToLower(strings.TrimSpace(c.Backend))
+	default:
+		c.Backend = def.Backend
+	}
+
+	if c.IdleTimeoutMinutes == 0 {
+		c.IdleTimeoutMinutes = def.IdleTimeoutMinutes
+	} else if c.IdleTimeoutMinutes < 0 {
+		c.IdleTimeoutMinutes = -1
+	} else if c.IdleTimeoutMinutes > 120 {
+		c.IdleTimeoutMinutes = 120
+	}
+
+	return c
+}
+
+// TranslationConfig holds local chapter translation settings (Hy-MT3 / custom GGUF model).
+type TranslationConfig struct {
+	CustomModelPath string `json:"customModelPath"`
+	TargetLanguage  string `json:"targetLanguage"`
+	ContextSize     int    `json:"contextSize"`
+}
+
+// DefaultTranslationConfig returns the default translation configuration.
+func DefaultTranslationConfig() TranslationConfig {
+	return TranslationConfig{
+		CustomModelPath: "",
+		TargetLanguage:  "English",
+		ContextSize:     4096,
 	}
 }
 
 // NormalizeTranslationConfig validates and clamps TranslationConfig fields.
 func NormalizeTranslationConfig(t TranslationConfig) TranslationConfig {
 	def := DefaultTranslationConfig()
-
-	switch strings.ToLower(strings.TrimSpace(t.Backend)) {
-	case "cpu", "vulkan", "cuda", "metal", "rocm":
-		t.Backend = strings.ToLower(strings.TrimSpace(t.Backend))
-	default:
-		t.Backend = def.Backend
-	}
 
 	t.CustomModelPath = strings.TrimSpace(t.CustomModelPath)
 	t.TargetLanguage = strings.TrimSpace(t.TargetLanguage)
@@ -124,12 +149,42 @@ func NormalizeTranslationConfig(t TranslationConfig) TranslationConfig {
 		t.ContextSize = 8192
 	}
 
-	if t.IdleTimeoutMinutes == 0 {
-		t.IdleTimeoutMinutes = def.IdleTimeoutMinutes
-	} else if t.IdleTimeoutMinutes < 0 {
-		t.IdleTimeoutMinutes = -1
-	} else if t.IdleTimeoutMinutes > 120 {
-		t.IdleTimeoutMinutes = 120
+	return t
+}
+
+// TTSConfig holds local Read Aloud (TTS) settings (Kokoro-82M or custom GGUF + mmproj).
+type TTSConfig struct {
+	CustomModelPath  string  `json:"customModelPath"`
+	CustomMMProjPath string  `json:"customMmprojPath"`
+	Voice            string  `json:"voice"`
+	Speed            float64 `json:"speed"`
+	AutoAdvance      bool    `json:"autoAdvance"`
+}
+
+// DefaultTTSConfig returns the default local TTS configuration.
+func DefaultTTSConfig() TTSConfig {
+	return TTSConfig{
+		CustomModelPath:  "",
+		CustomMMProjPath: "",
+		Voice:            "",
+		Speed:            1.0,
+		AutoAdvance:      true,
+	}
+}
+
+// NormalizeTTSConfig validates and clamps TTSConfig fields.
+func NormalizeTTSConfig(t TTSConfig) TTSConfig {
+	def := DefaultTTSConfig()
+	t.CustomModelPath = strings.TrimSpace(t.CustomModelPath)
+	t.CustomMMProjPath = strings.TrimSpace(t.CustomMMProjPath)
+	t.Voice = strings.TrimSpace(t.Voice)
+
+	if t.Speed <= 0 {
+		t.Speed = def.Speed
+	} else if t.Speed < 0.75 {
+		t.Speed = 0.75
+	} else if t.Speed > 2.0 {
+		t.Speed = 2.0
 	}
 
 	return t
@@ -167,7 +222,9 @@ type ConfigData struct {
 	ReadingAppearance     ReadingAppearance `json:"readingAppearance"`
 	BrowserExecutablePath string            `json:"browserExecutablePath"`
 	WebSearchEngine       string            `json:"webSearchEngine"`
+	LLM                   LLMConfig         `json:"llm"`
 	Translation           TranslationConfig `json:"translation"`
+	TTS                   TTSConfig         `json:"tts"`
 }
 
 // DefaultConfigData returns the default application configuration.
@@ -178,7 +235,9 @@ func DefaultConfigData() ConfigData {
 		LogLevel:          "info",
 		ReadingAppearance: DefaultReadingAppearance(),
 		WebSearchEngine:   "google",
+		LLM:               DefaultLLMConfig(),
 		Translation:       DefaultTranslationConfig(),
+		TTS:               DefaultTTSConfig(),
 	}
 }
 
@@ -260,7 +319,7 @@ func NewConfigServiceWithDir(configDir string) (*ConfigService, error) {
 		}
 	}
 
-	var configData ConfigData
+	configData := DefaultConfigData()
 	if err := json.Unmarshal(raw, &configData); err != nil {
 		return nil, err
 	}
@@ -271,7 +330,9 @@ func NewConfigServiceWithDir(configDir string) (*ConfigService, error) {
 	configData.BrowserExecutablePath = strings.TrimSpace(configData.BrowserExecutablePath)
 	configData.WebSearchEngine = NormalizeWebSearchEngine(configData.WebSearchEngine)
 	configData.LogLevel = NormalizeLogLevel(configData.LogLevel)
+	configData.LLM = NormalizeLLMConfig(configData.LLM)
 	configData.Translation = NormalizeTranslationConfig(configData.Translation)
+	configData.TTS = NormalizeTTSConfig(configData.TTS)
 
 	return &ConfigService{
 		configDir:  configDir,
@@ -309,7 +370,9 @@ func (cs *ConfigService) writeConfigLocked(configData ConfigData) error {
 	configData.BrowserExecutablePath = strings.TrimSpace(configData.BrowserExecutablePath)
 	configData.WebSearchEngine = NormalizeWebSearchEngine(configData.WebSearchEngine)
 	configData.LogLevel = NormalizeLogLevel(configData.LogLevel)
+	configData.LLM = NormalizeLLMConfig(configData.LLM)
 	configData.Translation = NormalizeTranslationConfig(configData.Translation)
+	configData.TTS = NormalizeTTSConfig(configData.TTS)
 
 	encoded, err := json.MarshalIndent(configData, "", "  ")
 	if err != nil {
@@ -407,11 +470,29 @@ func (cs *ConfigService) SetLogLevel(level string) error {
 	return nil
 }
 
+// SetLLMConfig updates only the shared local LLM runtime settings in config.json.
+func (cs *ConfigService) SetLLMConfig(cfg LLMConfig) error {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	next := cs.configData
+	next.LLM = NormalizeLLMConfig(cfg)
+	return cs.writeConfigLocked(next)
+}
+
 // SetTranslationConfig updates only the Translation settings in config.json.
 func (cs *ConfigService) SetTranslationConfig(cfg TranslationConfig) error {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	next := cs.configData
 	next.Translation = NormalizeTranslationConfig(cfg)
+	return cs.writeConfigLocked(next)
+}
+
+// SetTTSConfig updates only the Read Aloud (TTS) settings in config.json.
+func (cs *ConfigService) SetTTSConfig(cfg TTSConfig) error {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	next := cs.configData
+	next.TTS = NormalizeTTSConfig(cfg)
 	return cs.writeConfigLocked(next)
 }

@@ -685,7 +685,7 @@ export function AppBar({
 
                   <Menu.SubmenuRoot>
                     <Menu.SubmenuTrigger className={styles.MenuItem}>
-                      <span className={styles.MenuItemText}>Local Translation</span>
+                      <span className={styles.MenuItemText}>Local AI (Translation &amp; TTS)</span>
                       <ChevronRightIcon size={13} className={styles.MenuSubmenuChevron} />
                     </Menu.SubmenuTrigger>
                     <Menu.Portal>
@@ -699,14 +699,14 @@ export function AppBar({
                             className={styles.MenuItem}
                             onClick={() => onOpenSettings?.("translation")}
                           >
-                            <span className={styles.MenuItemText}>Translation Settings…</span>
+                            <span className={styles.MenuItemText}>Local AI Settings…</span>
                           </Menu.Item>
                           <Menu.Item
                             className={styles.MenuItem}
                             disabled={!isTranslationModelLoaded || !onUnloadTranslationModel}
                             onClick={() => onUnloadTranslationModel?.()}
                           >
-                            <span className={styles.MenuItemText}>Unload Model from Memory</span>
+                            <span className={styles.MenuItemText}>Unload Models from Memory</span>
                           </Menu.Item>
                         </Menu.Popup>
                       </Menu.Positioner>
@@ -796,10 +796,10 @@ export function AppBar({
           {isTranslationModelLoaded && (
             <>
               <Menu.Root>
-                <Tooltip content="Local translation model loaded in memory" sideOffset={4}>
+                <Tooltip content="Local AI model loaded in memory" sideOffset={4}>
                   <Menu.Trigger
                     className={styles.ModelStatusPill}
-                    aria-label="Local translation model loaded in memory"
+                    aria-label="Local AI model loaded in memory"
                   >
                     <CpuIcon size={12} />
                     <span>Model Loaded</span>
@@ -812,14 +812,14 @@ export function AppBar({
                         className={styles.MenuItem}
                         onClick={() => onOpenSettings?.("translation")}
                       >
-                        <span className={styles.MenuItemText}>Translation Settings…</span>
+                        <span className={styles.MenuItemText}>Local AI Settings…</span>
                       </Menu.Item>
                       <Menu.Item
                         className={styles.MenuItem}
                         disabled={!onUnloadTranslationModel}
                         onClick={() => onUnloadTranslationModel?.()}
                       >
-                        <span className={styles.MenuItemText}>Unload Model from Memory</span>
+                        <span className={styles.MenuItemText}>Unload Models from Memory</span>
                       </Menu.Item>
                     </Menu.Popup>
                   </Menu.Positioner>

@@ -31,3 +31,35 @@ export function canUseDictionary(
   const isOriginal = !hasTranslation || translationMode === "original";
   return isOriginal && isEnglishLanguage(language);
 }
+
+/**
+ * TTS eligibility mirrors Dictionary for the English-only managed Kokoro-82M model,
+ * while also allowing English-translated chapters and lifting the gate for custom multilingual models.
+ */
+export function canUseTTS(
+  englishOnly: boolean,
+  translationMode: TranslationDisplayMode,
+  hasTranslation: boolean,
+  targetLang: string,
+  language?: string | null,
+): boolean {
+  if (!englishOnly) return true;
+  if (hasTranslation && (translationMode === "translated" || translationMode === "bilingual")) {
+    return isEnglishLanguage(targetLang);
+  }
+  return isEnglishLanguage(language);
+}
+
+/**
+ * Formats Kokoro-style voice IDs (e.g. "af_heart", "bm_george") into readable UI labels
+ * while leaving custom model voice names unchanged.
+ */
+export function formatTTSVoiceLabel(voice: string): string {
+  const match = /^([ab])([fm])_(.+)$/.exec(voice.trim());
+  if (!match) return voice;
+  const accent = match[1] === "a" ? "US" : "UK";
+  const gender = match[2] === "f" ? "Female" : "Male";
+  const rawName = match[3];
+  const name = rawName.charAt(0).toUpperCase() + rawName.slice(1);
+  return `${name} (${accent} ${gender})`;
+}

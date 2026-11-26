@@ -4,11 +4,11 @@ import {
   AlertCircleIcon,
   BookOpenIcon,
   CheckCircle2Icon,
+  CpuIcon,
   DownloadIcon,
   FolderOpenIcon,
   GlobeIcon,
   HardDriveIcon,
-  LanguagesIcon,
   LoaderCircleIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -20,19 +20,26 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookshelfService,
   ConfigService,
+  LLMRuntimeService,
   OnlineSourcesService,
   TranslationService,
+  TTSService,
+  type LLMConfig,
+  type LLMStatusResult,
   type LNReaderCLICheckResult,
   type LNReaderCLIUpdateResult,
   type NodeCheckResult,
   type SupportedTranslationLanguage,
   type TranslationConfig,
   type TranslationStatusResult,
+  type TTSConfig,
+  type TTSStatusResult,
 } from "../../bindings/theia/internal/service";
 import {
   DEFAULT_READING_APPEARANCE,
   normalizeReadingAppearance,
 } from "../hooks/use-reading-appearance";
+import { formatTTSVoiceLabel } from "../utils/dictionary-eligibility";
 import {
   LOG_LEVEL_OPTIONS,
   logger,
@@ -111,7 +118,7 @@ export function SettingsDialog({
     booksDir: "",
     coversDir: "",
     lnreaderDir: "",
-    translationDir: "",
+    llmDir: "",
     logsDir: "",
   });
   const [nodeCheck, setNodeCheck] = useState<NodeCheckResult | null>(null);
@@ -132,18 +139,28 @@ export function SettingsDialog({
   const [isSavingRepo, setIsSavingRepo] = useState(false);
   const [repoError, setRepoError] = useState("");
 
-  // Local Translation state
+  // Shared Local AI (LLM Runtime + Translation + TTS) state
+  const [llmStatus, setLLMStatus] = useState<LLMStatusResult | null>(null);
   const [translationStatus, setTranslationStatus] = useState<TranslationStatusResult | null>(null);
+  const [ttsStatus, setTTSStatus] = useState<TTSStatusResult | null>(null);
   const [isCheckingTranslation, setIsCheckingTranslation] = useState(false);
   const [supportedLanguages, setSupportedLanguages] = useState<SupportedTranslationLanguage[]>([]);
   const [selectedBackend, setSelectedBackend] = useState("cpu");
   const [customModelPath, setCustomModelPath] = useState("");
   const [savedCustomModelPath, setSavedCustomModelPath] = useState("");
   const [customModelError, setCustomModelError] = useState("");
+  const [customTTSModelPath, setCustomTTSModelPath] = useState("");
+  const [savedCustomTTSModelPath, setSavedCustomTTSModelPath] = useState("");
+  const [customTTSMMProjPath, setCustomTTSMMProjPath] = useState("");
+  const [savedCustomTTSMMProjPath, setSavedCustomTTSMMProjPath] = useState("");
+  const [customTTSError, setCustomTTSError] = useState("");
   const [isInstallingRuntime, setIsInstallingRuntime] = useState(false);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
   const [isDeletingModel, setIsDeletingModel] = useState(false);
+  const [isDownloadingTTS, setIsDownloadingTTS] = useState(false);
+  const [isDeletingTTS, setIsDeletingTTS] = useState(false);
   const [translationError, setTranslationError] = useState("");
+  const [ttsError, setTTSError] = useState("");
   const [downloadProgress, setDownloadProgress] =
     useState<TranslationDownloadProgressPayload | null>(null);
 
@@ -239,17 +256,32 @@ export function SettingsDialog({
   const runTranslationCheck = useCallback(async () => {
     setIsCheckingTranslation(true);
     setTranslationError("");
+    setTTSError("");
     try {
-      const [status, langs] = await Promise.all([
+      const [llm, trStatus, nextTTS, langs] = await Promise.all([
+        LLMRuntimeService.GetLLMStatus(),
         TranslationService.GetTranslationStatus(),
+        TTSService.GetTTSStatus(),
         TranslationService.GetSupportedTranslationLanguages().catch(() => null),
       ]);
-      setTranslationStatus(status);
-      setSelectedBackend(status.config.backend || status.runtime.backend || "cpu");
-      const nextCustom = status.config.customModelPath ?? "";
+      setLLMStatus(llm);
+      setTranslationStatus(trStatus);
+      setTTSStatus(nextTTS);
+      setSelectedBackend(llm.config.backend || llm.runtime.backend || "cpu");
+
+      const nextCustom = trStatus.config.customModelPath ?? "";
       setCustomModelPath(nextCustom);
       setSavedCustomModelPath(nextCustom);
-      setCustomModelError(status.model.customModelError || "");
+      setCustomModelError(trStatus.model.customModelError || "");
+
+      const nextTTSModel = nextTTS.config.customModelPath ?? "";
+      const nextTTSProj = nextTTS.config.customMmprojPath ?? "";
+      setCustomTTSModelPath(nextTTSModel);
+      setSavedCustomTTSModelPath(nextTTSModel);
+      setCustomTTSMMProjPath(nextTTSProj);
+      setSavedCustomTTSMMProjPath(nextTTSProj);
+      setCustomTTSError(nextTTS.model.error || "");
+
       if (langs && langs.length > 0) {
         setSupportedLanguages(langs);
       }
@@ -264,7 +296,7 @@ export function SettingsDialog({
     if (!open) return;
     let unsub: (() => void) | undefined;
     try {
-      unsub = Events.On("translation:download-progress", (ev) => {
+      unsub = Events.On("llm:download-progress", (ev) => {
         const raw = Array.isArray(ev?.data) ? ev.data[0] : ev?.data;
         if (!raw || typeof raw !== "object") return;
         const p = raw as TranslationDownloadProgressPayload;
@@ -298,9 +330,9 @@ export function SettingsDialog({
       BookshelfService.GetBooksDir(),
       BookshelfService.GetCoversDir(),
       OnlineSourcesService.GetLNReaderDir(),
-      TranslationService.GetTranslationDir(),
+      LLMRuntimeService.GetLLMDir(),
     ])
-      .then(([cfg, configFile, logsDir, dbPath, booksDir, coversDir, lnreaderDir, translationDir]) => {
+      .then(([cfg, configFile, logsDir, dbPath, booksDir, coversDir, lnreaderDir, llmDir]) => {
         if (cancelled) return;
         setConfigVersion(cfg.version || "");
         if (cfg.readingAppearance) {
@@ -308,7 +340,7 @@ export function SettingsDialog({
         }
         setWebSearchEngine(normalizeWebSearchEngine(cfg.webSearchEngine));
         setLogLevel(normalizeLogLevel(cfg.logLevel));
-        setPaths({ configFile, dbPath, booksDir, coversDir, lnreaderDir, translationDir, logsDir });
+        setPaths({ configFile, dbPath, booksDir, coversDir, lnreaderDir, llmDir, logsDir });
         const nextBrowserPath = cfg.browserExecutablePath ?? "";
         setBrowserExecutablePath(nextBrowserPath);
         setSavedBrowserPath(nextBrowserPath);
@@ -478,24 +510,47 @@ export function SettingsDialog({
     }
   };
 
-  const updateTranslationConfig = async (patch: Partial<TranslationConfig>) => {
-    const base: TranslationConfig = translationStatus?.config ?? {
+  const updateLLMConfig = async (patch: Partial<LLMConfig>) => {
+    const base: LLMConfig = llmStatus?.config ?? {
       backend: selectedBackend || "cpu",
-      customModelPath: savedCustomModelPath,
-      targetLanguage: "English",
-      contextSize: 4096,
       idleTimeoutMinutes: 5,
     };
-    const next: TranslationConfig = { ...base, ...patch };
-    await ConfigService.SetTranslationConfig(next);
+    const next: LLMConfig = { ...base, ...patch };
+    await ConfigService.SetLLMConfig(next);
     if (patch.idleTimeoutMinutes !== undefined) {
-      await TranslationService.RefreshTranslationIdleTimer().catch(() => {});
+      await LLMRuntimeService.RefreshIdleTimers().catch(() => {});
     }
     await runTranslationCheck();
   };
 
+  const updateTranslationConfig = async (patch: Partial<TranslationConfig>) => {
+    const base: TranslationConfig = translationStatus?.config ?? {
+      customModelPath: savedCustomModelPath,
+      targetLanguage: "English",
+      contextSize: 4096,
+    };
+    const next: TranslationConfig = { ...base, ...patch };
+    await ConfigService.SetTranslationConfig(next);
+    await runTranslationCheck();
+  };
+
+  const updateTTSConfig = async (patch: Partial<TTSConfig>) => {
+    const base: TTSConfig = ttsStatus?.config ?? {
+      customModelPath: savedCustomTTSModelPath,
+      customMmprojPath: savedCustomTTSMMProjPath,
+      voice: "",
+      speed: 1.0,
+      autoAdvance: true,
+    };
+    const next: TTSConfig = { ...base, ...patch };
+    await ConfigService.SetTTSConfig(next);
+    await runTranslationCheck();
+  };
+
+  const isAnyLLMDownloadActive = isInstallingRuntime || isDownloadingModel || isDownloadingTTS;
+
   const handleInstallTranslationRuntime = async (backend: string) => {
-    if (isInstallingRuntime || isDownloadingModel) return;
+    if (isAnyLLMDownloadActive) return;
     setIsInstallingRuntime(true);
     setTranslationError("");
     setDownloadProgress({
@@ -508,7 +563,7 @@ export function SettingsDialog({
       error: "",
     });
     try {
-      await TranslationService.InstallTranslationRuntime(backend);
+      await LLMRuntimeService.InstallRuntime(backend);
       await runTranslationCheck();
     } catch (err) {
       setTranslationError(err instanceof Error ? err.message : String(err));
@@ -520,11 +575,11 @@ export function SettingsDialog({
   };
 
   const handleDownloadTranslationModel = async () => {
-    if (isInstallingRuntime || isDownloadingModel) return;
+    if (isAnyLLMDownloadActive) return;
     setIsDownloadingModel(true);
     setTranslationError("");
     setDownloadProgress({
-      kind: "model",
+      kind: "translation-model",
       active: true,
       downloaded: 0,
       total: translationStatus?.model.managedSizeBytes ?? 1348432160,
@@ -545,7 +600,7 @@ export function SettingsDialog({
   };
 
   const handleDeleteManagedModel = async () => {
-    if (isDeletingModel || isDownloadingModel) return;
+    if (isDeletingModel || isAnyLLMDownloadActive) return;
     setIsDeletingModel(true);
     setTranslationError("");
     try {
@@ -558,6 +613,45 @@ export function SettingsDialog({
     }
   };
 
+  const handleDownloadTTSModel = async () => {
+    if (isAnyLLMDownloadActive) return;
+    setIsDownloadingTTS(true);
+    setTTSError("");
+    setDownloadProgress({
+      kind: "tts-model",
+      active: true,
+      downloaded: 0,
+      total: ttsStatus?.model.managedSizeBytes ?? 270230752,
+      percent: 0,
+      message: "Starting Kokoro-82M download…",
+      error: "",
+    });
+    try {
+      await TTSService.DownloadTTSModel();
+      await runTranslationCheck();
+    } catch (err) {
+      setTTSError(err instanceof Error ? err.message : String(err));
+      await runTranslationCheck();
+    } finally {
+      setIsDownloadingTTS(false);
+      setDownloadProgress(null);
+    }
+  };
+
+  const handleDeleteManagedTTSModel = async () => {
+    if (isDeletingTTS || isAnyLLMDownloadActive) return;
+    setIsDeletingTTS(true);
+    setTTSError("");
+    try {
+      await TTSService.DeleteManagedTTSModel();
+      await runTranslationCheck();
+    } catch (err) {
+      setTTSError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsDeletingTTS(false);
+    }
+  };
+
   const saveCustomModelPath = async (rawPath: string) => {
     const trimmed = rawPath.trim();
     setCustomModelPath(trimmed);
@@ -565,7 +659,7 @@ export function SettingsDialog({
     setCustomModelError("");
     try {
       if (trimmed !== "") {
-        const validation = await TranslationService.ValidateCustomModelPath(trimmed);
+        const validation = await LLMRuntimeService.ValidateCustomGGUFPath(trimmed);
         if (!validation.valid) {
           setCustomModelError(validation.error || "Invalid GGUF model file.");
         }
@@ -593,9 +687,54 @@ export function SettingsDialog({
     }
   };
 
-  const handleUnloadTranslationModel = async () => {
+  const saveCustomTTSPaths = async (rawModel: string, rawMMProj: string) => {
+    const nextModel = rawModel.trim();
+    const nextProj = rawMMProj.trim();
+    setCustomTTSModelPath(nextModel);
+    setCustomTTSMMProjPath(nextProj);
+    if (
+      nextModel === savedCustomTTSModelPath &&
+      nextProj === savedCustomTTSMMProjPath &&
+      !customTTSError
+    ) {
+      return;
+    }
+    setCustomTTSError("");
     try {
-      await TranslationService.UnloadTranslationModel();
+      await updateTTSConfig({
+        customModelPath: nextModel,
+        customMmprojPath: nextProj,
+      });
+      setSavedCustomTTSModelPath(nextModel);
+      setSavedCustomTTSMMProjPath(nextProj);
+    } catch (err) {
+      setCustomTTSError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleBrowseCustomTTSFile = async (which: "model" | "mmproj") => {
+    try {
+      const selected = await Dialogs.OpenFile({
+        Title: which === "model" ? "Select TTS Backbone GGUF Model" : "Select TTS mmproj Projector GGUF",
+        CanChooseFiles: true,
+        AllowsMultipleSelection: false,
+        Filters: [{ DisplayName: "GGUF Models", Pattern: "*.gguf" }],
+      });
+      if (typeof selected === "string" && selected.trim()) {
+        if (which === "model") {
+          await saveCustomTTSPaths(selected, customTTSMMProjPath);
+        } else {
+          await saveCustomTTSPaths(customTTSModelPath, selected);
+        }
+      }
+    } catch (err) {
+      setCustomTTSError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleUnloadAllModels = async () => {
+    try {
+      await LLMRuntimeService.UnloadAllModels();
       await runTranslationCheck();
     } catch (err) {
       setTranslationError(err instanceof Error ? err.message : String(err));
@@ -651,8 +790,8 @@ export function SettingsDialog({
                 <span>Online Sources</span>
               </Tabs.Tab>
               <Tabs.Tab value="translation" className={styles.TabTrigger}>
-                <LanguagesIcon size={14} />
-                <span>Translation</span>
+                <CpuIcon size={14} />
+                <span>Local AI</span>
               </Tabs.Tab>
               <Tabs.Tab value="storage" className={styles.TabTrigger}>
                 <HardDriveIcon size={14} />
@@ -1120,17 +1259,17 @@ export function SettingsDialog({
               <Tabs.Panel value="translation" className={styles.TabPanel}>
                 <div className={styles.PanelHeader}>
                   <div>
-                    <h4 className={styles.PanelTitle}>Local Chapter Translation</h4>
+                    <h4 className={styles.PanelTitle}>Local AI (Translation &amp; Read Aloud)</h4>
                     <p className={styles.PanelDesc}>
-                      Offline chapter translation powered by <code className={styles.InlineCode}>yzma</code>{" "}
-                      (llama.cpp) and <code className={styles.InlineCode}>Hy-MT3-1.8B-Q4_K_M</code> or your own GGUF model.
+                      Offline chapter translation and Read Aloud TTS powered by a shared{" "}
+                      <code className={styles.InlineCode}>yzma</code> (<code className={styles.InlineCode}>llama.cpp</code>) runtime.
                     </p>
                   </div>
                   <Button
                     variant="secondary"
                     size="sm"
                     onClick={() => void runTranslationCheck()}
-                    disabled={isCheckingTranslation || isInstallingRuntime || isDownloadingModel}
+                    disabled={isCheckingTranslation || isAnyLLMDownloadActive}
                   >
                     <RotateCcwIcon size={12} />
                     <span>Re-check</span>
@@ -1138,27 +1277,27 @@ export function SettingsDialog({
                 </div>
 
                 <div className={styles.RuntimeStack}>
-                  {/* Card 1: llama.cpp Runtime */}
+                  {/* Card 1: Shared llama.cpp Runtime */}
                   <div className={styles.RuntimeCard}>
                     <div className={styles.RuntimeCardHeader}>
                       <div>
-                        <p className={styles.SettingRowTitle}>llama.cpp Runtime (yzma)</p>
+                        <p className={styles.SettingRowTitle}>Shared llama.cpp Runtime (yzma)</p>
                         <p className={styles.SettingRowSub}>
-                          Downloads the pinned <code className={styles.InlineCode}>llama.cpp</code> shared
-                          library for local inference.
+                          Shared <code className={styles.InlineCode}>libllama</code> +{" "}
+                          <code className={styles.InlineCode}>libmtmd</code> library used by both Translation and Read Aloud.
                         </p>
                       </div>
-                      {isCheckingTranslation && !translationStatus ? (
+                      {isCheckingTranslation && !llmStatus ? (
                         <span className={`${styles.StatusPill} ${styles.StatusMuted}`}>
                           <LoaderCircleIcon size={12} className="theia-spin" />
                           <span>Checking</span>
                         </span>
-                      ) : translationStatus?.runtime.installed ? (
+                      ) : llmStatus?.runtime.installed ? (
                         <span className={`${styles.StatusPill} ${styles.StatusOk}`}>
                           <CheckCircle2Icon size={12} />
                           <span>
-                            {translationStatus.runtime.version
-                              ? `${translationStatus.runtime.version} • ${translationStatus.runtime.backend}`
+                            {llmStatus.runtime.version
+                              ? `${llmStatus.runtime.version} • ${llmStatus.runtime.backend}`
                               : "Ready"}
                           </span>
                         </span>
@@ -1172,7 +1311,7 @@ export function SettingsDialog({
 
                     <div className={styles.RuntimeDetails}>
                       <div className={styles.PathValue}>
-                        {translationStatus?.runtime.libDir || paths.translationDir || "—"}
+                        {llmStatus?.runtime.libDir || paths.llmDir || "—"}
                       </div>
 
                       <div className={styles.RuntimeActionRow}>
@@ -1184,10 +1323,10 @@ export function SettingsDialog({
                             id="translation-backend-select"
                             className={styles.CompactSelect}
                             value={selectedBackend}
-                            disabled={isInstallingRuntime || isDownloadingModel}
+                            disabled={isAnyLLMDownloadActive}
                             onChange={(e) => setSelectedBackend(e.target.value)}
                           >
-                            {(translationStatus?.runtime.availableBackends ?? ["cpu"]).map((b) => (
+                            {(llmStatus?.runtime.availableBackends ?? ["cpu"]).map((b) => (
                               <option key={b} value={b}>
                                 {BACKEND_LABELS[b] || b.toUpperCase()}
                               </option>
@@ -1195,12 +1334,44 @@ export function SettingsDialog({
                           </select>
                         </div>
 
+                        <div className={styles.SelectInlineGroup}>
+                          <label className={styles.InlineLabel} htmlFor="llm-idle-select">
+                            Auto-Unload
+                          </label>
+                          <select
+                            id="llm-idle-select"
+                            className={styles.CompactSelect}
+                            value={llmStatus?.config.idleTimeoutMinutes ?? 5}
+                            onChange={(e) =>
+                              void updateLLMConfig({
+                                idleTimeoutMinutes: Number(e.target.value),
+                              })
+                            }
+                          >
+                            <option value={1}>1 min</option>
+                            <option value={5}>5 min</option>
+                            <option value={15}>15 min</option>
+                            <option value={30}>30 min</option>
+                            <option value={60}>60 min</option>
+                            <option value={-1}>Never</option>
+                          </select>
+                        </div>
+
                         <div className={styles.RuntimeActions}>
+                          {llmStatus?.modelLoaded && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => void handleUnloadAllModels()}
+                            >
+                              <span>Unload RAM</span>
+                            </Button>
+                          )}
                           {isInstallingRuntime ? (
                             <Button
                               variant="secondary"
                               size="sm"
-                              onClick={() => void TranslationService.CancelTranslationDownload()}
+                              onClick={() => void LLMRuntimeService.CancelDownload()}
                             >
                               <SquareIcon size={11} />
                               <span>Cancel</span>
@@ -1208,22 +1379,25 @@ export function SettingsDialog({
                           ) : (
                             <Button
                               variant={
-                                !translationStatus?.runtime.installed ||
-                                translationStatus.runtime.backend !== selectedBackend
+                                !llmStatus?.runtime.installed ||
+                                !llmStatus.runtime.supportsAudioGen ||
+                                llmStatus.runtime.backend !== selectedBackend
                                   ? "primary"
                                   : "secondary"
                               }
                               size="sm"
-                              disabled={isDownloadingModel}
+                              disabled={isDownloadingModel || isDownloadingTTS}
                               onClick={() => void handleInstallTranslationRuntime(selectedBackend)}
                             >
                               <DownloadIcon size={13} />
                               <span>
-                                {!translationStatus?.runtime.installed
+                                {!llmStatus?.runtime.installed
                                   ? "Download Runtime"
-                                  : translationStatus.runtime.backend !== selectedBackend
-                                    ? `Switch to ${selectedBackend.toUpperCase()}`
-                                    : "Reinstall"}
+                                  : !llmStatus.runtime.supportsAudioGen
+                                    ? "Update Runtime"
+                                    : llmStatus.runtime.backend !== selectedBackend
+                                      ? `Switch to ${selectedBackend.toUpperCase()}`
+                                      : "Reinstall"}
                               </span>
                             </Button>
                           )}
@@ -1249,17 +1423,20 @@ export function SettingsDialog({
                           </div>
                         </div>
                       )}
+                      {llmStatus?.runtime.error && (
+                        <p className={styles.RuntimeError}>{llmStatus.runtime.error}</p>
+                      )}
                     </div>
                   </div>
 
-                  {/* Card 2: Translation Model (Managed Q4_K_M + Custom User GGUF) */}
+                  {/* Card 2: Translation Model (Managed Q4_K_M + Custom User GGUF + Defaults) */}
                   <div className={styles.RuntimeCard}>
                     <div className={styles.RuntimeCardHeader}>
                       <div>
                         <p className={styles.SettingRowTitle}>Translation Model (GGUF)</p>
                         <p className={styles.SettingRowSub}>
-                          Download <code className={styles.InlineCode}>Hy-MT3-1.8B-Q4_K_M.gguf</code> (~1.26 GB)
-                          or select your own local <code className={styles.InlineCode}>.gguf</code> file.
+                          <code className={styles.InlineCode}>Hy-MT3-1.8B-Q4_K_M.gguf</code> (~1.26 GB)
+                          in <code className={styles.InlineCode}>llm/models/translation/</code> or your own local GGUF.
                         </p>
                       </div>
                       {isCheckingTranslation && !translationStatus ? (
@@ -1290,7 +1467,6 @@ export function SettingsDialog({
                     </div>
 
                     <div className={styles.RuntimeDetails}>
-                      {/* Managed Q4_K_M Download Row */}
                       <div className={styles.RuntimeActionRow}>
                         <div className={styles.RuntimeStatusText}>
                           <p className={styles.RuntimeHint}>
@@ -1307,7 +1483,7 @@ export function SettingsDialog({
                             <Button
                               variant="secondary"
                               size="sm"
-                              onClick={() => void TranslationService.CancelTranslationDownload()}
+                              onClick={() => void LLMRuntimeService.CancelDownload()}
                             >
                               <SquareIcon size={11} />
                               <span>Cancel</span>
@@ -1316,7 +1492,7 @@ export function SettingsDialog({
                             <Button
                               variant="danger-outline"
                               size="sm"
-                              disabled={isDeletingModel || isInstallingRuntime}
+                              disabled={isDeletingModel || isAnyLLMDownloadActive}
                               onClick={() => void handleDeleteManagedModel()}
                             >
                               <Trash2Icon size={12} />
@@ -1326,7 +1502,7 @@ export function SettingsDialog({
                             <Button
                               variant="primary"
                               size="sm"
-                              disabled={isInstallingRuntime}
+                              disabled={isAnyLLMDownloadActive}
                               onClick={() => void handleDownloadTranslationModel()}
                             >
                               <DownloadIcon size={13} />
@@ -1336,7 +1512,7 @@ export function SettingsDialog({
                         </div>
                       </div>
 
-                      {isDownloadingModel && downloadProgress?.kind === "model" && (
+                      {isDownloadingModel && downloadProgress?.kind === "translation-model" && (
                         <div className={styles.DownloadProgressBox}>
                           <div className={styles.DownloadProgressMeta}>
                             <span>{downloadProgress.message || "Downloading model…"}</span>
@@ -1356,7 +1532,6 @@ export function SettingsDialog({
                         </div>
                       )}
 
-                      {/* Custom User-Supplied GGUF Model Override */}
                       <div className={styles.CustomModelSection}>
                         <p className={styles.InlineLabel}>Custom Local GGUF Model (optional override)</p>
                         <div className={styles.PathInputRow}>
@@ -1406,31 +1581,6 @@ export function SettingsDialog({
                         ) : null}
                       </div>
 
-                      {translationError && <p className={styles.RuntimeError}>{translationError}</p>}
-                    </div>
-                  </div>
-
-                  {/* Card 3: Translation Defaults */}
-                  <div className={styles.RuntimeCard}>
-                    <div className={styles.RuntimeCardHeader}>
-                      <div>
-                        <p className={styles.SettingRowTitle}>Translation Defaults</p>
-                        <p className={styles.SettingRowSub}>
-                          Default target language and context window for chapter translation.
-                        </p>
-                      </div>
-                      {translationStatus?.modelLoaded && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => void handleUnloadTranslationModel()}
-                        >
-                          <span>Unload from RAM</span>
-                        </Button>
-                      )}
-                    </div>
-
-                    <div className={styles.RuntimeDetails}>
                       <div className={styles.DefaultsRow}>
                         <div className={styles.SelectInlineGroup}>
                           <label className={styles.InlineLabel} htmlFor="translation-lang-select">
@@ -1472,30 +1622,226 @@ export function SettingsDialog({
                             <option value={8192}>8192 tokens</option>
                           </select>
                         </div>
+                      </div>
 
-                        <div className={styles.SelectInlineGroup}>
-                          <label className={styles.InlineLabel} htmlFor="translation-idle-select">
-                            Auto-Unload After Idle
-                          </label>
-                          <select
-                            id="translation-idle-select"
-                            className={styles.CompactSelect}
-                            value={translationStatus?.config.idleTimeoutMinutes ?? 5}
-                            onChange={(e) =>
-                              void updateTranslationConfig({
-                                idleTimeoutMinutes: Number(e.target.value),
-                              })
-                            }
-                          >
-                            <option value={1}>1 minute</option>
-                            <option value={5}>5 minutes (Recommended)</option>
-                            <option value={15}>15 minutes</option>
-                            <option value={30}>30 minutes</option>
-                            <option value={60}>60 minutes</option>
-                            <option value={-1}>Never</option>
-                          </select>
+                      {translationError && <p className={styles.RuntimeError}>{translationError}</p>}
+                    </div>
+                  </div>
+
+                  {/* Card 3: Read Aloud (TTS) Model (ggml-org/Kokoro-82M-GGUF + Custom GGUF pair) */}
+                  <div className={styles.RuntimeCard}>
+                    <div className={styles.RuntimeCardHeader}>
+                      <div>
+                        <p className={styles.SettingRowTitle}>Read Aloud / TTS Model (GGUF + mmproj)</p>
+                        <p className={styles.SettingRowSub}>
+                          <code className={styles.InlineCode}>ggml-org/Kokoro-82M-GGUF</code> (~258 MB, English)
+                          in <code className={styles.InlineCode}>llm/models/tts/</code> or your own TTS GGUF pair.
+                        </p>
+                      </div>
+                      {isCheckingTranslation && !ttsStatus ? (
+                        <span className={`${styles.StatusPill} ${styles.StatusMuted}`}>
+                          <LoaderCircleIcon size={12} className="theia-spin" />
+                          <span>Checking</span>
+                        </span>
+                      ) : ttsStatus?.model.ready ? (
+                        <span className={`${styles.StatusPill} ${styles.StatusOk}`}>
+                          <CheckCircle2Icon size={12} />
+                          <span>
+                            {ttsStatus.model.source === "custom" ? "Custom TTS" : "Kokoro-82M"}
+                          </span>
+                        </span>
+                      ) : ttsStatus?.model.customModelPath || ttsStatus?.model.customMmprojPath ? (
+                        <span className={`${styles.StatusPill} ${styles.StatusWarn}`}>
+                          <AlertCircleIcon size={12} />
+                          <span>Invalid Pair</span>
+                        </span>
+                      ) : (
+                        <span className={`${styles.StatusPill} ${styles.StatusError}`}>
+                          <AlertCircleIcon size={12} />
+                          <span>Not Installed</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className={styles.RuntimeDetails}>
+                      <div className={styles.RuntimeActionRow}>
+                        <div className={styles.RuntimeStatusText}>
+                          <p className={styles.RuntimeHint}>
+                            <strong>Managed pair:</strong>{" "}
+                            {ttsStatus?.model.managedInstalled
+                              ? `Kokoro-82M (${formatByteSize(ttsStatus.model.managedSizeBytes)})`
+                              : "Kokoro-82M-F32.gguf + mmproj-Kokoro-82M-F16.gguf (~258 MB)"}
+                          </p>
+                        </div>
+                        <div className={styles.RuntimeActions}>
+                          {isDownloadingTTS ? (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => void LLMRuntimeService.CancelDownload()}
+                            >
+                              <SquareIcon size={11} />
+                              <span>Cancel</span>
+                            </Button>
+                          ) : ttsStatus?.model.managedInstalled ? (
+                            <Button
+                              variant="danger-outline"
+                              size="sm"
+                              disabled={isDeletingTTS || isAnyLLMDownloadActive}
+                              onClick={() => void handleDeleteManagedTTSModel()}
+                            >
+                              <Trash2Icon size={12} />
+                              <span>{isDeletingTTS ? "Removing…" : "Remove"}</span>
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled={isAnyLLMDownloadActive}
+                              onClick={() => void handleDownloadTTSModel()}
+                            >
+                              <DownloadIcon size={13} />
+                              <span>Download Kokoro-82M</span>
+                            </Button>
+                          )}
                         </div>
                       </div>
+
+                      {isDownloadingTTS && downloadProgress?.kind === "tts-model" && (
+                        <div className={styles.DownloadProgressBox}>
+                          <div className={styles.DownloadProgressMeta}>
+                            <span>{downloadProgress.message || "Downloading TTS model…"}</span>
+                            {downloadProgress.total > 0 && (
+                              <span>
+                                {downloadProgress.percent}% ({formatByteSize(downloadProgress.downloaded)} /{" "}
+                                {formatByteSize(downloadProgress.total)})
+                              </span>
+                            )}
+                          </div>
+                          <div className={styles.DownloadProgressTrack}>
+                            <div
+                              className={styles.DownloadProgressFill}
+                              style={{ width: `${Math.max(2, downloadProgress.percent)}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div className={styles.CustomModelSection}>
+                        <p className={styles.InlineLabel}>Custom TTS Backbone &amp; Projector GGUF (optional override)</p>
+                        <div className={styles.PathInputRow}>
+                          <input
+                            type="text"
+                            className={styles.PathInput}
+                            value={customTTSModelPath}
+                            placeholder="Backbone .gguf (leave empty for managed Kokoro-82M)"
+                            aria-label="Custom TTS backbone GGUF path"
+                            onChange={(e) => {
+                              setCustomTTSModelPath(e.target.value);
+                              if (customTTSError) setCustomTTSError("");
+                            }}
+                            onBlur={() => void saveCustomTTSPaths(customTTSModelPath, customTTSMMProjPath)}
+                          />
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => void handleBrowseCustomTTSFile("model")}
+                          >
+                            <FolderOpenIcon size={12} />
+                            <span>Model…</span>
+                          </Button>
+                        </div>
+                        <div className={styles.PathInputRow}>
+                          <input
+                            type="text"
+                            className={styles.PathInput}
+                            value={customTTSMMProjPath}
+                            placeholder="Audio projector mmproj-*.gguf"
+                            aria-label="Custom TTS mmproj GGUF path"
+                            onChange={(e) => {
+                              setCustomTTSMMProjPath(e.target.value);
+                              if (customTTSError) setCustomTTSError("");
+                            }}
+                            onBlur={() => void saveCustomTTSPaths(customTTSModelPath, customTTSMMProjPath)}
+                          />
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => void handleBrowseCustomTTSFile("mmproj")}
+                          >
+                            <FolderOpenIcon size={12} />
+                            <span>mmproj…</span>
+                          </Button>
+                          {(customTTSModelPath.trim() !== "" || customTTSMMProjPath.trim() !== "") && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => void saveCustomTTSPaths("", "")}
+                            >
+                              <span>Clear</span>
+                            </Button>
+                          )}
+                        </div>
+                        {customTTSError && <p className={styles.RuntimeError}>{customTTSError}</p>}
+                      </div>
+
+                      <div className={styles.DefaultsRow}>
+                        <div className={styles.SelectInlineGroup}>
+                          <label className={styles.InlineLabel} htmlFor="tts-speed-select">
+                            Playback Speed
+                          </label>
+                          <select
+                            id="tts-speed-select"
+                            className={styles.CompactSelect}
+                            value={ttsStatus?.config.speed ?? 1.0}
+                            onChange={(e) =>
+                              void updateTTSConfig({ speed: Number(e.target.value) })
+                            }
+                          >
+                            <option value={0.75}>0.75×</option>
+                            <option value={0.9}>0.9×</option>
+                            <option value={1}>1.0× (Normal)</option>
+                            <option value={1.15}>1.15×</option>
+                            <option value={1.25}>1.25×</option>
+                            <option value={1.5}>1.5×</option>
+                            <option value={1.75}>1.75×</option>
+                            <option value={2}>2.0×</option>
+                          </select>
+                        </div>
+
+                        {ttsStatus && ttsStatus.voices && ttsStatus.voices.length > 0 && (
+                          <div className={styles.SelectInlineGroup}>
+                            <label className={styles.InlineLabel} htmlFor="tts-voice-select">
+                              Voice
+                            </label>
+                            <select
+                              id="tts-voice-select"
+                              className={styles.CompactSelect}
+                              value={ttsStatus.config.voice || ttsStatus.voices[0]}
+                              onChange={(e) => void updateTTSConfig({ voice: e.target.value })}
+                            >
+                              {ttsStatus.voices.map((v) => (
+                                <option key={v} value={v}>
+                                  {formatTTSVoiceLabel(v)}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+
+                        <div className={styles.SelectInlineGroup}>
+                          <label className={styles.InlineLabel}>Auto-Advance</label>
+                          <ToggleSwitch
+                            checked={ttsStatus?.config.autoAdvance ?? true}
+                            onCheckedChange={(checked) =>
+                              void updateTTSConfig({ autoAdvance: checked })
+                            }
+                            ariaLabel="Auto-advance Read Aloud across chapters"
+                          />
+                        </div>
+                      </div>
+
+                      {ttsError && <p className={styles.RuntimeError}>{ttsError}</p>}
                     </div>
                   </div>
                 </div>
@@ -1521,7 +1867,7 @@ export function SettingsDialog({
                     <div className={styles.PathValue}>{paths.dbPath || "—"}</div>
                   </div>
                   <div className={styles.PathCard}>
-                    <div className={styles.PathLabel}>Managed EPUB Files</div>
+                    <div className={styles.PathLabel}>Managed Book Files</div>
                     <div className={styles.PathValue}>{paths.booksDir || "—"}</div>
                   </div>
                   <div className={styles.PathCard}>
@@ -1533,8 +1879,8 @@ export function SettingsDialog({
                     <div className={styles.PathValue}>{paths.lnreaderDir || "—"}</div>
                   </div>
                   <div className={styles.PathCard}>
-                    <div className={styles.PathLabel}>Local Translation (yzma &amp; GGUF Models)</div>
-                    <div className={styles.PathValue}>{paths.translationDir || "—"}</div>
+                    <div className={styles.PathLabel}>Local AI (yzma Runtime &amp; GGUF Models)</div>
+                    <div className={styles.PathValue}>{paths.llmDir || "—"}</div>
                   </div>
                   <div className={styles.PathCard}>
                     <div className={styles.PathLabel}>Log Files (theia.log)</div>

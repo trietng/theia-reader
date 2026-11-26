@@ -74,11 +74,23 @@ func main() {
 		fatal("failed to initialize online sources service", err)
 	}
 
-	translationService, err := service.NewTranslationServiceWithDeps(configService, bookshelfService, onlineSourcesService)
+	llmRuntimeService, err := service.NewLLMRuntimeServiceWithConfig(configService)
+	if err != nil {
+		fatal("failed to initialize llm runtime service", err)
+	}
+	defer llmRuntimeService.Close()
+
+	translationService, err := service.NewTranslationServiceWithDeps(llmRuntimeService, configService, bookshelfService, onlineSourcesService)
 	if err != nil {
 		fatal("failed to initialize translation service", err)
 	}
 	defer translationService.Close()
+
+	ttsService, err := service.NewTTSServiceWithDeps(llmRuntimeService, configService)
+	if err != nil {
+		fatal("failed to initialize tts service", err)
+	}
+	defer ttsService.Close()
 
 	dictionaryService := service.NewDictionaryService(kvStore)
 
@@ -120,7 +132,9 @@ func main() {
 			application.NewService(configService),
 			application.NewService(bookshelfService),
 			application.NewService(onlineSourcesService),
+			application.NewService(llmRuntimeService),
 			application.NewService(translationService),
+			application.NewService(ttsService),
 			application.NewService(dictionaryService),
 			application.NewService(logService),
 		},
@@ -132,6 +146,9 @@ func main() {
 		},
 	})
 
+	service.AttachLLMEventEmitter(llmRuntimeService, func(name string, data any) {
+		app.Event.Emit(name, data)
+	})
 	service.AttachTranslationEventEmitter(translationService, func(name string, data any) {
 		app.Event.Emit(name, data)
 	})

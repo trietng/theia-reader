@@ -173,7 +173,7 @@ export function ReaderTranslationControl({
                       }}
                     >
                       <SettingsIcon size={13} />
-                      <span>Open Translation Settings</span>
+                      <span>Open Local AI Settings</span>
                     </Button>
                   )}
                   <Button

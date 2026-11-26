@@ -124,11 +124,9 @@ func TestConfigService_TranslationConfigPersistence(t *testing.T) {
 	}
 
 	custom := TranslationConfig{
-		Backend:            "vulkan",
-		CustomModelPath:    "  C:\\models\\custom.gguf  ",
-		TargetLanguage:     "Japanese",
-		ContextSize:        8192,
-		IdleTimeoutMinutes: 15,
+		CustomModelPath: "  C:\\models\\custom.gguf  ",
+		TargetLanguage:  "Japanese",
+		ContextSize:     8192,
 	}
 	if err := cs.SetTranslationConfig(custom); err != nil {
 		t.Fatalf("failed to save TranslationConfig: %v", err)
@@ -139,30 +137,68 @@ func TestConfigService_TranslationConfigPersistence(t *testing.T) {
 		t.Fatalf("failed to reopen ConfigService: %v", err)
 	}
 	got := reopened.GetConfigData().Translation
-	if got.Backend != "vulkan" || got.CustomModelPath != `C:\models\custom.gguf` || got.TargetLanguage != "Japanese" || got.ContextSize != 8192 || got.IdleTimeoutMinutes != 15 {
+	if got.CustomModelPath != `C:\models\custom.gguf` || got.TargetLanguage != "Japanese" || got.ContextSize != 8192 {
 		t.Fatalf("unexpected persisted TranslationConfig: %+v", got)
 	}
 
 	if err := reopened.SetTranslationConfig(TranslationConfig{
-		Backend:            "invalid-backend",
-		TargetLanguage:     "   ",
-		ContextSize:        512,
-		IdleTimeoutMinutes: 999,
+		TargetLanguage: "   ",
+		ContextSize:    512,
 	}); err != nil {
 		t.Fatalf("failed to save invalid TranslationConfig: %v", err)
 	}
 	norm := reopened.GetConfigData().Translation
-	if norm.Backend != def.Backend || norm.TargetLanguage != "English" || norm.ContextSize != 2048 || norm.IdleTimeoutMinutes != 120 {
+	if norm.TargetLanguage != "English" || norm.ContextSize != 2048 {
 		t.Fatalf("unexpected normalized TranslationConfig: %+v", norm)
 	}
+}
 
-	if err := reopened.SetTranslationConfig(TranslationConfig{
-		IdleTimeoutMinutes: -5,
-	}); err != nil {
-		t.Fatalf("failed to save never-unload TranslationConfig: %v", err)
+func TestConfigService_LLMAndTTSConfigPersistence(t *testing.T) {
+	tmpDir := t.TempDir()
+	cs, err := NewConfigServiceWithDir(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create ConfigService: %v", err)
 	}
-	if gotNever := reopened.GetConfigData().Translation.IdleTimeoutMinutes; gotNever != -1 {
-		t.Fatalf("expected IdleTimeoutMinutes -1 for never, got %d", gotNever)
+
+	if err := cs.SetLLMConfig(LLMConfig{
+		Backend:            "vulkan",
+		IdleTimeoutMinutes: 15,
+	}); err != nil {
+		t.Fatalf("SetLLMConfig failed: %v", err)
+	}
+	if err := cs.SetTTSConfig(TTSConfig{
+		CustomModelPath:  "  C:\\models\\tts.gguf  ",
+		CustomMMProjPath: "  C:\\models\\mmproj.gguf  ",
+		Voice:            "  alba  ",
+		Speed:            1.25,
+		AutoAdvance:      false,
+	}); err != nil {
+		t.Fatalf("SetTTSConfig failed: %v", err)
+	}
+
+	reopened, err := NewConfigServiceWithDir(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to reopen ConfigService: %v", err)
+	}
+	gotLLM := reopened.GetConfigData().LLM
+	if gotLLM.Backend != "vulkan" || gotLLM.IdleTimeoutMinutes != 15 {
+		t.Fatalf("unexpected persisted LLMConfig: %+v", gotLLM)
+	}
+	gotTTS := reopened.GetConfigData().TTS
+	if gotTTS.CustomModelPath != `C:\models\tts.gguf` || gotTTS.CustomMMProjPath != `C:\models\mmproj.gguf` || gotTTS.Voice != "alba" || gotTTS.Speed != 1.25 || gotTTS.AutoAdvance {
+		t.Fatalf("unexpected persisted TTSConfig: %+v", gotTTS)
+	}
+
+	// Normalization checks
+	_ = reopened.SetLLMConfig(LLMConfig{Backend: "bogus", IdleTimeoutMinutes: -5})
+	normLLM := reopened.GetConfigData().LLM
+	if normLLM.Backend != DefaultLLMConfig().Backend || normLLM.IdleTimeoutMinutes != -1 {
+		t.Fatalf("unexpected normalized LLMConfig: %+v", normLLM)
+	}
+	_ = reopened.SetTTSConfig(TTSConfig{Speed: 5.0, AutoAdvance: true})
+	normTTS := reopened.GetConfigData().TTS
+	if normTTS.Speed != 2.0 || !normTTS.AutoAdvance {
+		t.Fatalf("unexpected normalized TTSConfig: %+v", normTTS)
 	}
 }
 

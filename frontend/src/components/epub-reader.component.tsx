@@ -21,7 +21,7 @@ import {
   getBookMimeType,
   stripBookExtension,
 } from "../utils/book-formats";
-import { canUseDictionary } from "../utils/dictionary-eligibility";
+import { canUseDictionary, canUseTTS } from "../utils/dictionary-eligibility";
 import {
   buildHighlightsExportFilename,
   formatHighlightsMarkdown,
@@ -31,7 +31,11 @@ import {
 } from "../utils/highlights";
 import { isForwardedAppShortcut } from "../utils/shortcuts";
 import { copyTextToClipboard, useWebSearchEngine } from "../utils/web-search";
-import { BookshelfService, TranslationService } from "../../bindings/theia/internal/service";
+import {
+  BookshelfService,
+  ConfigService,
+  TranslationService,
+} from "../../bindings/theia/internal/service";
 import type {
   FontFamily,
   LayoutFlow,
@@ -42,7 +46,9 @@ import {
   getFontStack,
   useReadingAppearance,
 } from "../hooks/use-reading-appearance";
+import { splitBlocksToTTSSegments, useReaderTTS, type TTSSegment } from "../hooks/use-reader-tts";
 import { useTranslationStatus } from "../hooks/use-translation-status";
+import { useTTSStatus } from "../hooks/use-tts-status";
 import { Button } from "./shared/button.component";
 import type { ActiveReaderCommands } from "./reader-commands.types";
 import {
@@ -64,6 +70,7 @@ import {
   ReaderTranslationControl,
   type TranslationDisplayMode,
 } from "./reader-translation-control.component";
+import { ReaderTTSControl, ReaderTTSMiniPlayer } from "./reader-tts-control.component";
 import { Tooltip } from "./shared/tooltip.component";
 import styles from "./epub-reader.module.css";
 
@@ -590,6 +597,147 @@ export function EpubReader({
     }
   }, [book?.id, isClearingTranslation, isTranslating, refreshBookTranslationCount]);
 
+  // Local Read Aloud (TTS) state
+  const {
+    status: ttsStatus,
+    isChecking: isCheckingTTS,
+    recheck: recheckTTS,
+  } = useTTSStatus(translationRefreshKey);
+  const ttsHighlightElRef = useRef<HTMLElement | null>(null);
+  const ttsAutoAdvanceRef = useRef(false);
+
+  const clearTTSHighlight = useCallback(() => {
+    if (ttsHighlightElRef.current) {
+      ttsHighlightElRef.current.classList.remove("theia-tts-active");
+      ttsHighlightElRef.current = null;
+    }
+  }, []);
+
+  const highlightTTSSegment = useCallback((seg: TTSSegment) => {
+    if (ttsHighlightElRef.current && ttsHighlightElRef.current !== seg.element) {
+      ttsHighlightElRef.current.classList.remove("theia-tts-active");
+    }
+    if (seg.element) {
+      seg.element.classList.add("theia-tts-active");
+      ttsHighlightElRef.current = seg.element;
+      try {
+        seg.element.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      } catch {
+        // ignore iframe scroll errors
+      }
+    }
+  }, []);
+
+  const getTTSSegments = useCallback(() => {
+    const contents = viewRef.current?.renderer?.getContents?.() ?? [];
+    const active = contents[0];
+    if (!active?.doc) return [];
+    const doc = active.doc;
+    if (hasSectionTranslationRef.current && translationModeRef.current === "bilingual") {
+      const trNodes = Array.from(doc.querySelectorAll<HTMLElement>(".theia-bilingual-tr"));
+      if (trNodes.length > 0) {
+        return splitBlocksToTTSSegments(
+          trNodes.map((el) => ({ text: el.textContent ?? "", element: el })),
+        );
+      }
+    }
+    const { elements } = extractEpubSectionBlocks(doc);
+    return splitBlocksToTTSSegments(
+      elements.map((el) => ({ text: el.textContent ?? "", element: el })),
+    );
+  }, []);
+
+  const readerTTS = useReaderTTS({
+    jobKey: `epub::${book?.id ?? "local"}`,
+    getSegments: getTTSSegments,
+    onHighlightSegment: highlightTTSSegment,
+    onClearHighlight: clearTTSHighlight,
+    onSectionEnd: () => {
+      const view = viewRef.current;
+      if (!view) return;
+      const sections = view.book?.sections;
+      const curIdx = view.renderer?.getContents?.()?.[0]?.index;
+      if (typeof curIdx === "number" && sections && curIdx + 1 < sections.length) {
+        ttsAutoAdvanceRef.current = true;
+        void view.goTo(curIdx + 1).catch(() => {
+          ttsAutoAdvanceRef.current = false;
+        });
+      }
+    },
+    initialSpeed: ttsStatus?.config.speed || 1.0,
+    initialVoice: ttsStatus?.config.voice || "",
+    autoAdvance: ttsStatus?.config.autoAdvance ?? true,
+  });
+  const readerTTSStopRef = useRef(readerTTS.stop);
+  readerTTSStopRef.current = readerTTS.stop;
+  const readerTTSStartRef = useRef(readerTTS.start);
+  readerTTSStartRef.current = readerTTS.start;
+
+  useEffect(() => {
+    if (!isBookLoaded) {
+      ttsAutoAdvanceRef.current = false;
+      readerTTSStopRef.current();
+      return;
+    }
+    if (ttsAutoAdvanceRef.current) {
+      ttsAutoAdvanceRef.current = false;
+      const timerId = window.setTimeout(() => {
+        readerTTSStartRef.current(0);
+      }, 220);
+      return () => window.clearTimeout(timerId);
+    }
+    readerTTSStopRef.current();
+  }, [book?.id, currentSectionKey, isBookLoaded]);
+
+  const isFixedLayoutBook = Boolean(isBookLoaded && viewRef.current?.isFixedLayout);
+  const bookLanguage = isBookLoaded ? viewRef.current?.book?.metadata?.language : undefined;
+  const ttsIneligibleReason = useMemo(() => {
+    if (isFixedLayoutBook) {
+      return "Read Aloud is unavailable for fixed-layout comics";
+    }
+    if (
+      ttsStatus?.ready &&
+      !canUseTTS(
+        ttsStatus.englishOnly,
+        translationMode,
+        hasSectionTranslation,
+        targetLang,
+        bookLanguage,
+      )
+    ) {
+      return "Managed Kokoro-82M supports English text only (translate to English or set a custom model)";
+    }
+    return null;
+  }, [
+    bookLanguage,
+    hasSectionTranslation,
+    isFixedLayoutBook,
+    targetLang,
+    translationMode,
+    ttsStatus?.englishOnly,
+    ttsStatus?.ready,
+  ]);
+
+  const handleTTSSpeedChange = useCallback(
+    (nextSpeed: number) => {
+      readerTTS.setSpeed(nextSpeed);
+      if (ttsStatus?.config) {
+        void ConfigService.SetTTSConfig({ ...ttsStatus.config, speed: nextSpeed }).catch(() => {});
+      }
+    },
+    [readerTTS, ttsStatus?.config],
+  );
+
+  const handleTTSVoiceChange = useCallback(
+    (nextVoice: string) => {
+      readerTTS.setVoice(nextVoice);
+      if (ttsStatus?.config) {
+        void ConfigService.SetTTSConfig({ ...ttsStatus.config, voice: nextVoice }).catch(() => {});
+      }
+    },
+    [readerTTS, ttsStatus?.config],
+  );
+
   // Bookmarks & Highlights
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [highlights, setHighlights] = useState<ReaderHighlightItem[]>([]);
@@ -757,6 +905,11 @@ export function EpubReader({
         padding-left: 0.65rem;
         margin-top: 0.15em;
         margin-bottom: 1em;
+      }
+      .theia-tts-active {
+        background-color: ${currentTheme === "night" ? "rgba(255, 181, 156, 0.18)" : "rgba(140, 74, 50, 0.14)"} !important;
+        border-radius: 3px;
+        box-shadow: 0 0 0 3px ${currentTheme === "night" ? "rgba(255, 181, 156, 0.18)" : "rgba(140, 74, 50, 0.14)"};
       }
     `;
     },
@@ -1662,6 +1815,30 @@ export function EpubReader({
             onRecheck={() => void recheckTranslation()}
             onOpenSettings={onOpenTranslationSettings}
           />
+          <ReaderTTSControl
+            theme={appearance.theme}
+            status={ttsStatus}
+            isCheckingStatus={isCheckingTTS}
+            isActive={readerTTS.isActive}
+            isPlaying={readerTTS.isPlaying}
+            isPaused={readerTTS.isPaused}
+            isSynthesizing={readerTTS.isSynthesizing}
+            activeIndex={readerTTS.activeIndex}
+            totalSegments={readerTTS.totalSegments}
+            speed={readerTTS.speed}
+            voice={readerTTS.voice}
+            error={readerTTS.error}
+            disabled={!isBookLoaded || isLoading}
+            ineligibleReason={ttsIneligibleReason}
+            onTogglePlayPause={readerTTS.togglePlayPause}
+            onStop={readerTTS.stop}
+            onPrev={readerTTS.prev}
+            onNext={readerTTS.next}
+            onSpeedChange={handleTTSSpeedChange}
+            onVoiceChange={handleTTSVoiceChange}
+            onRecheck={() => void recheckTTS()}
+            onOpenSettings={onOpenTranslationSettings}
+          />
         </>
       }
       sidebarWidth={310}
@@ -1921,8 +2098,27 @@ export function EpubReader({
             onFind={(text) => openSearchSidebar(text)}
             onDefine={(text) => setDictionaryText(text)}
             onHighlight={(color, openNote) => void handleCreateHighlight(color, openNote)}
+            onReadFromHere={
+              ttsStatus?.ready && !ttsIneligibleReason
+                ? (text) => readerTTS.startFromSnippet(text)
+                : undefined
+            }
             onClose={() => setContextMenu(null)}
             extraDocuments={contextMenuExtraDocs}
+          />
+          <ReaderTTSMiniPlayer
+            theme={appearance.theme}
+            isActive={readerTTS.isActive}
+            isPlaying={readerTTS.isPlaying}
+            isSynthesizing={readerTTS.isSynthesizing}
+            activeIndex={readerTTS.activeIndex}
+            totalSegments={readerTTS.totalSegments}
+            speed={readerTTS.speed}
+            onTogglePlayPause={readerTTS.togglePlayPause}
+            onPrev={readerTTS.prev}
+            onNext={readerTTS.next}
+            onStop={readerTTS.stop}
+            onSpeedChange={handleTTSSpeedChange}
           />
           <ReaderHighlightPopover
             popover={highlightPopover}

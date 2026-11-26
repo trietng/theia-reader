@@ -4,13 +4,17 @@
 import * as BookshelfService from "./bookshelfservice.js";
 import * as ConfigService from "./configservice.js";
 import * as DictionaryService from "./dictionaryservice.js";
+import * as LLMRuntimeService from "./llmruntimeservice.js";
 import * as OnlineSourcesService from "./onlinesourcesservice.js";
+import * as TTSService from "./ttsservice.js";
 import * as TranslationService from "./translationservice.js";
 export {
     BookshelfService,
     ConfigService,
     DictionaryService,
+    LLMRuntimeService,
     OnlineSourcesService,
+    TTSService,
     TranslationService
 };
 
@@ -29,8 +33,13 @@ export type {
     DictionaryWordResult,
     Highlight,
     ImportOnlineNovelRequest,
+    LLMConfig,
+    LLMDownloadProgress,
+    LLMRuntimeCheckResult,
+    LLMStatusResult,
     LNReaderCLICheckResult,
     LNReaderCLIUpdateResult,
+    ManagedModelFileSpec,
     NodeCheckResult,
     OnlineAuthResult,
     OnlineBrowseResult,
@@ -50,9 +59,13 @@ export type {
     RefreshOnlineNovelCoverResult,
     StoredBookFile,
     SupportedTranslationLanguage,
+    TTSConfig,
+    TTSModelCheckResult,
+    TTSStatusResult,
+    TTSSynthesizeRequest,
+    TTSSynthesizeResult,
     TranslationBlock,
     TranslationConfig,
     TranslationModelCheckResult,
-    TranslationRuntimeCheckResult,
     TranslationStatusResult
 } from "./models.js";

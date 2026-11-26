@@ -1,4 +1,11 @@
-import { BookOpenTextIcon, CopyIcon, GlobeIcon, SearchIcon, StickyNoteIcon } from "lucide-react";
+import {
+  BookOpenTextIcon,
+  CopyIcon,
+  GlobeIcon,
+  SearchIcon,
+  StickyNoteIcon,
+  Volume2Icon,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { HIGHLIGHT_COLORS, type HighlightColorId } from "../utils/highlights";
@@ -28,6 +35,7 @@ export interface ReaderContextMenuProps {
   searchEngine: WebSearchEngine;
   onFind: (text: string) => void;
   onDefine?: (text: string) => void;
+  onReadFromHere?: (text: string) => void;
   onHighlight?: (color: HighlightColorId, openNote?: boolean) => void;
   highlightDisabledReason?: string;
   onClose: () => void;
@@ -43,6 +51,7 @@ export function ReaderContextMenu({
   searchEngine,
   onFind,
   onDefine,
+  onReadFromHere,
   onHighlight,
   highlightDisabledReason = "Switch to original text to highlight",
   onClose,
@@ -231,6 +240,21 @@ export function ReaderContextMenu({
             <span>Dictionary</span>
           </button>
         </Tooltip>
+      )}
+
+      {onReadFromHere && (
+        <button
+          type="button"
+          role="menuitem"
+          className={styles.Item}
+          onClick={() => {
+            onClose();
+            onReadFromHere(selectedText);
+          }}
+        >
+          <Volume2Icon size={14} className={styles.ItemIcon} />
+          <span>Read from Here</span>
+        </button>
       )}
 
       <div className={styles.Separator} role="separator" />

@@ -20,7 +20,7 @@ import { DEFAULT_COVER_BG, isValidHexColor } from "@/components/bookshelf.types"
 import { BrowseOnline } from "@/components/browse-online.component";
 import { OnlineNovelReader } from "@/components/online-novel-reader.component";
 import { TabBar } from "@/components/tab-bar.component";
-import { useTranslationStatus } from "@/hooks/use-translation-status";
+import { useLLMStatus } from "@/hooks/use-llm-status";
 import {
   getBookFile,
   invalidateBookCover,
@@ -36,8 +36,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookshelfService,
   ConfigService,
+  LLMRuntimeService,
   OnlineSourcesService,
-  TranslationService,
 } from "../../bindings/theia/internal/service";
 import type { Book as ServiceBook, Bookshelf as ServiceBookshelf } from "../../bindings/theia/internal/service";
 import styles from "./main.screen.module.css";
@@ -107,9 +107,9 @@ export function MainScreen() {
 
   const webSearchEngine = useWebSearchEngine(onlineRuntimeRefreshKey);
   const {
-    status: translationStatus,
-    recheck: recheckTranslationStatus,
-  } = useTranslationStatus(onlineRuntimeRefreshKey);
+    status: llmStatus,
+    recheck: recheckLLMStatus,
+  } = useLLMStatus(onlineRuntimeRefreshKey);
 
   // Track online books imported
   const [importedBookIds, setImportedBookIds] = useState<Set<string>>(new Set());
@@ -312,11 +312,11 @@ export function MainScreen() {
 
   const handleUnloadTranslationModel = async () => {
     try {
-      await TranslationService.UnloadTranslationModel();
+      await LLMRuntimeService.UnloadAllModels();
       setOnlineRuntimeRefreshKey((k) => k + 1);
-      await recheckTranslationStatus();
+      await recheckLLMStatus();
     } catch (err) {
-      console.warn("Failed to unload translation model:", err);
+      console.warn("Failed to unload local AI models:", err);
     }
   };
 
@@ -867,9 +867,9 @@ export function MainScreen() {
         onSelectBrowse={handleSelectBrowse}
         activeReaderCommands={activeReaderCommands}
         onOpenDictionary={() => setIsDictionaryOpen(true)}
-        isTranslationModelLoaded={Boolean(translationStatus?.modelLoaded)}
+        isTranslationModelLoaded={Boolean(llmStatus?.modelLoaded)}
         onUnloadTranslationModel={() => void handleUnloadTranslationModel()}
-        onToolsMenuOpen={() => void recheckTranslationStatus()}
+        onToolsMenuOpen={() => void recheckLLMStatus()}
         onReloadLibrary={() => void handleReloadLibrary()}
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
       />

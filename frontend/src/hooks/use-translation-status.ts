@@ -46,11 +46,15 @@ export function useTranslationStatus(refreshKey = 0) {
   useEffect(() => {
     let unsub: (() => void) | undefined;
     try {
-      unsub = Events.On("translation:model-state", (ev) => {
+      unsub = Events.On("llm:model-state", (ev) => {
         const raw = Array.isArray(ev?.data) ? ev.data[0] : ev?.data;
         if (!raw || typeof raw !== "object") return;
-        const loaded = Boolean((raw as { loaded?: boolean }).loaded);
-        setStatus((prev) => (prev ? { ...prev, modelLoaded: loaded } : prev));
+        const payload = raw as { translationLoaded?: boolean };
+        if (typeof payload.translationLoaded === "boolean") {
+          setStatus((prev) =>
+            prev ? { ...prev, modelLoaded: Boolean(payload.translationLoaded) } : prev,
+          );
+        }
       });
     } catch {
       // ignore outside Wails runtime

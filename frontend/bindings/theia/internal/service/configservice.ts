@@ -57,6 +57,13 @@ export function SetDarkMode(darkMode: boolean): $CancellablePromise<void> {
 }
 
 /**
+ * SetLLMConfig updates only the shared local LLM runtime settings in config.json.
+ */
+export function SetLLMConfig(cfg: $models.LLMConfig): $CancellablePromise<void> {
+    return $Call.ByID(953511400, cfg);
+}
+
+/**
  * SetLogLevel updates only the LogLevel setting in config.json and notifies any live listener.
  */
 export function SetLogLevel(level: string): $CancellablePromise<void> {
@@ -68,6 +75,13 @@ export function SetLogLevel(level: string): $CancellablePromise<void> {
  */
 export function SetReadingAppearance(appearance: $models.ReadingAppearance): $CancellablePromise<void> {
     return $Call.ByID(3937318903, appearance);
+}
+
+/**
+ * SetTTSConfig updates only the Read Aloud (TTS) settings in config.json.
+ */
+export function SetTTSConfig(cfg: $models.TTSConfig): $CancellablePromise<void> {
+    return $Call.ByID(2642102634, cfg);
 }
 
 /**
