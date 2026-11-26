@@ -28,7 +28,7 @@ import {
   useReadingAppearance,
 } from "../hooks/use-reading-appearance";
 import { useTranslationStatus } from "../hooks/use-translation-status";
-import { Button } from "./button.component";
+import { Button } from "./shared/button.component";
 import type { ActiveReaderCommands } from "./reader-commands.types";
 import {
   ReaderContextMenu,
@@ -44,7 +44,7 @@ import {
   ReaderTranslationControl,
   type TranslationDisplayMode,
 } from "./reader-translation-control.component";
-import { Tooltip } from "./tooltip.component";
+import { Tooltip } from "./shared/tooltip.component";
 import styles from "./epub-reader.module.css";
 
 interface EpubSearchHit {

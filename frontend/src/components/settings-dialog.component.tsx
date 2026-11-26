@@ -44,14 +44,14 @@ import {
   WEB_SEARCH_ENGINES,
   type WebSearchEngine,
 } from "../utils/web-search";
-import { Button } from "./button.component";
-import { Modal } from "./modal.component";
+import { Button } from "./shared/button.component";
+import { Modal } from "./shared/modal.component";
 import {
   ReadingAppearanceControls,
   type ReadingAppearanceValue,
 } from "./reading-appearance-controls.component";
-import { ToggleSwitch } from "./toggle-switch.component";
-import { Tooltip } from "./tooltip.component";
+import { ToggleSwitch } from "./shared/toggle-switch.component";
+import { Tooltip } from "./shared/tooltip.component";
 import styles from "./settings-dialog.module.css";
 
 export type SettingsTab = "general" | "reading" | "online" | "translation" | "storage";

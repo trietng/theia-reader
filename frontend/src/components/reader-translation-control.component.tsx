@@ -15,11 +15,11 @@ import type {
   SupportedTranslationLanguage,
   TranslationStatusResult,
 } from "../../bindings/theia/internal/service";
-import { Button } from "./button.component";
-import { Modal } from "./modal.component";
+import { Button } from "./shared/button.component";
+import { Modal } from "./shared/modal.component";
 import { getReaderThemeClass, readerShellIconButtonClass } from "./reader-shell.component";
 import type { ReaderTheme } from "./reading-appearance-controls.component";
-import { Tooltip } from "./tooltip.component";
+import { Tooltip } from "./shared/tooltip.component";
 import styles from "./reader-translation-control.module.css";
 
 export type TranslationDisplayMode = "original" | "translated" | "bilingual";

@@ -1,11 +1,11 @@
 import { Field } from "@base-ui/react/field";
 import { AppBar } from "@/components/app-bar.component";
 import { BookshelfContent } from "@/components/bookshelf-content.component";
-import { Button } from "@/components/button.component";
-import { EmptyState } from "@/components/empty-state.component";
+import { Button } from "@/components/shared/button.component";
+import { EmptyState } from "@/components/shared/empty-state.component";
 import { EpubReader } from "@/components/epub-reader.component";
 import { KeyboardShortcutsModal } from "@/components/keyboard-shortcuts-modal.component";
-import { Modal } from "@/components/modal.component";
+import { Modal } from "@/components/shared/modal.component";
 import type { ActiveReaderCommands } from "@/components/reader-commands.types";
 import { ReaderDictionaryModal } from "@/components/reader-dictionary-modal.component";
 import { SettingsDialog, type SettingsTab } from "@/components/settings-dialog.component";

@@ -11,7 +11,7 @@ import {
 import { type DragEvent, useId, useState } from "react";
 import styles from "./sidebar.module.css";
 import type { Bookshelf, ViewMode } from "./bookshelf.types";
-import { Tooltip } from "./tooltip.component";
+import { Tooltip } from "./shared/tooltip.component";
 
 export interface SidebarProps {
   isOpen?: boolean;

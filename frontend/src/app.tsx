@@ -1,5 +1,5 @@
 import { HashRouter, Route, Routes } from "react-router";
-import { TooltipProvider } from "@/components/tooltip.component";
+import { TooltipProvider } from "@/components/shared/tooltip.component";
 import { MainScreen } from "@/screens/main.screen";
 import styles from "./app.module.css";
 

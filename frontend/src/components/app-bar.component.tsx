@@ -21,7 +21,7 @@ import styles from "./app-bar.module.css";
 import type { Book } from "./bookshelf.types";
 import type { ActiveReaderCommands } from "./reader-commands.types";
 import type { SettingsTab } from "./settings-dialog.component";
-import { Tooltip } from "./tooltip.component";
+import { Tooltip } from "./shared/tooltip.component";
 
 export interface AppBarProps {
   isDarkMode?: boolean;

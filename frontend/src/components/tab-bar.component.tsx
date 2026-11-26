@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import styles from "./tab-bar.module.css";
 import type { TabItem } from "./bookshelf.types";
-import { Tooltip } from "./tooltip.component";
+import { Tooltip } from "./shared/tooltip.component";
 
 interface TabBarProps {
   isSidebarOpen: boolean;

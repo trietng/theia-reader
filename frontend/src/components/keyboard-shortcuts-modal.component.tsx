@@ -1,6 +1,6 @@
 import { detectIsMac, getShortcutGroups } from "../utils/shortcuts";
-import { Button } from "./button.component";
-import { Modal } from "./modal.component";
+import { Button } from "./shared/button.component";
+import { Modal } from "./shared/modal.component";
 import styles from "./keyboard-shortcuts-modal.module.css";
 
 export interface KeyboardShortcutsModalProps {

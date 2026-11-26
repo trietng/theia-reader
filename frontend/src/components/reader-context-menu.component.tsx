@@ -9,7 +9,7 @@ import {
 } from "../utils/web-search";
 import { getReaderThemeClass } from "./reader-shell.component";
 import type { ReaderTheme } from "./reading-appearance-controls.component";
-import { Tooltip } from "./tooltip.component";
+import { Tooltip } from "./shared/tooltip.component";
 import styles from "./reader-context-menu.module.css";
 
 export interface ReaderContextMenuState {

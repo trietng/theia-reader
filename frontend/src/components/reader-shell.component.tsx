@@ -22,7 +22,7 @@ import {
   ReadingAppearanceControls,
   type ReadingAppearanceValue,
 } from "./reading-appearance-controls.component";
-import { Tooltip } from "./tooltip.component";
+import { Tooltip } from "./shared/tooltip.component";
 import styles from "./reader-shell.module.css";
 
 export function getReaderThemeClass(theme: ReaderTheme): string {

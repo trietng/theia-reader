@@ -33,17 +33,17 @@ import {
   type OnlinePlugin,
   type OnlinePluginFilter,
 } from "../../bindings/theia/internal/service";
-import { BookCoverFrame } from "./book-cover-frame.component";
+import { BookCoverFrame } from "./shared/book-cover-frame.component";
 import {
   type Bookshelf,
   type OnlineSourceBook,
   coverBgFromKey,
 } from "./bookshelf.types";
-import { Button } from "./button.component";
-import { EmptyState } from "./empty-state.component";
-import { Modal } from "./modal.component";
-import { ToggleSwitch } from "./toggle-switch.component";
-import { Tooltip } from "./tooltip.component";
+import { Button } from "./shared/button.component";
+import { EmptyState } from "./shared/empty-state.component";
+import { Modal } from "./shared/modal.component";
+import { ToggleSwitch } from "./shared/toggle-switch.component";
+import { Tooltip } from "./shared/tooltip.component";
 import styles from "./browse-online.module.css";
 
 type BrowseMode = "popular" | "latest" | "search";

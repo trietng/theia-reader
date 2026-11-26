@@ -1,6 +1,6 @@
 import { ChevronDownIcon, ChevronUpIcon, SearchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { Tooltip } from "./tooltip.component";
+import { Tooltip } from "./shared/tooltip.component";
 import styles from "./reader-find-bar.module.css";
 
 export interface ReaderFindBarProps {

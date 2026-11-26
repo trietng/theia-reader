@@ -15,12 +15,12 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { getBookCoverUrl, subscribeBookCover } from "@/utils/book-file-store";
-import { BookCoverFrame } from "./book-cover-frame.component";
+import { BookCoverFrame } from "./shared/book-cover-frame.component";
 import styles from "./bookshelf-content.module.css";
 import { type Book, type Bookshelf, formatRelativeTime } from "./bookshelf.types";
-import { Button } from "./button.component";
-import { EmptyState } from "./empty-state.component";
-import { Tooltip } from "./tooltip.component";
+import { Button } from "./shared/button.component";
+import { EmptyState } from "./shared/empty-state.component";
+import { Tooltip } from "./shared/tooltip.component";
 
 function BookCoverArt({ book }: { book: Book }) {
   const [coverUrl, setCoverUrl] = useState<string | null | undefined>(

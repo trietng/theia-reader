@@ -37,8 +37,8 @@ import {
 import { canUseDictionary } from "../utils/dictionary-eligibility";
 import { useWebSearchEngine } from "../utils/web-search";
 import type { Book } from "./bookshelf.types";
-import { Button } from "./button.component";
-import { Modal } from "./modal.component";
+import { Button } from "./shared/button.component";
+import { Modal } from "./shared/modal.component";
 import type { ActiveReaderCommands } from "./reader-commands.types";
 import {
   ReaderContextMenu,
@@ -55,7 +55,7 @@ import {
   ReaderTranslationControl,
   type TranslationDisplayMode,
 } from "./reader-translation-control.component";
-import { Tooltip } from "./tooltip.component";
+import { Tooltip } from "./shared/tooltip.component";
 import styles from "./online-novel-reader.module.css";
 
 export interface OnlineNovelReaderProps {
