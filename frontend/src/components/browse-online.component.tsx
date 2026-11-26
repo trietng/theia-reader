@@ -600,7 +600,7 @@ export function BrowseOnline({
     }
   };
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
+  const handleSearchSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = searchInput.trim();
     if (!trimmed || !selectedPluginId) return;
