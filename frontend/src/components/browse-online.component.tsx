@@ -43,6 +43,7 @@ import { Button } from "./button.component";
 import { EmptyState } from "./empty-state.component";
 import { Modal } from "./modal.component";
 import { ToggleSwitch } from "./toggle-switch.component";
+import { Tooltip } from "./tooltip.component";
 import styles from "./browse-online.module.css";
 
 type BrowseMode = "popular" | "latest" | "search";
@@ -842,19 +843,20 @@ export function BrowseOnline({
             <span className={styles.RailTitle}>
               Sources ({filteredPlugins.length})
             </span>
-            <button
-              type="button"
-              className={styles.IconBtn}
-              onClick={() => void loadPlugins(true)}
-              disabled={isLoadingPlugins}
-              title="Refresh plugin catalog"
-              aria-label="Refresh plugin catalog"
-            >
-              <RefreshCwIcon
-                size={13}
-                className={isLoadingPlugins ? "theia-spin" : undefined}
-              />
-            </button>
+            <Tooltip content="Refresh plugin catalog">
+              <button
+                type="button"
+                className={styles.IconBtn}
+                onClick={() => void loadPlugins(true)}
+                disabled={isLoadingPlugins}
+                aria-label="Refresh plugin catalog"
+              >
+                <RefreshCwIcon
+                  size={13}
+                  className={isLoadingPlugins ? "theia-spin" : undefined}
+                />
+              </button>
+            </Tooltip>
           </div>
 
           <div className={styles.RailControls}>
@@ -910,38 +912,40 @@ export function BrowseOnline({
                       isSelected ? styles.PluginItemActive : ""
                     }`}
                   >
-                    <button
-                      type="button"
-                      className={styles.PluginSelectBtn}
-                      onClick={() => handleSelectPlugin(plugin.id)}
-                      title={`${plugin.name} (${plugin.lang})`}
-                    >
-                      {plugin.iconUrl ? (
-                        <img
-                          src={plugin.iconUrl}
-                          alt=""
-                          className={styles.PluginIcon}
-                          loading="lazy"
-                        />
-                      ) : (
-                        <span className={styles.PluginIconFallback}>
-                          <GlobeIcon size={13} />
+                    <Tooltip content={`${plugin.name} (${plugin.lang})`} side="right">
+                      <button
+                        type="button"
+                        className={styles.PluginSelectBtn}
+                        onClick={() => handleSelectPlugin(plugin.id)}
+                      >
+                        {plugin.iconUrl ? (
+                          <img
+                            src={plugin.iconUrl}
+                            alt=""
+                            className={styles.PluginIcon}
+                            loading="lazy"
+                          />
+                        ) : (
+                          <span className={styles.PluginIconFallback}>
+                            <GlobeIcon size={13} />
+                          </span>
+                        )}
+                        <span className={styles.PluginText}>
+                          <span className={styles.PluginName}>{plugin.name}</span>
+                          <span className={styles.PluginMeta}>{plugin.lang}</span>
                         </span>
-                      )}
-                      <span className={styles.PluginText}>
-                        <span className={styles.PluginName}>{plugin.name}</span>
-                        <span className={styles.PluginMeta}>{plugin.lang}</span>
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.PinBtn} ${isPinned ? styles.PinBtnActive : ""}`}
-                      onClick={() => void togglePinPlugin(plugin.id)}
-                      title={isPinned ? "Unpin source" : "Pin source to top"}
-                      aria-label={isPinned ? `Unpin ${plugin.name}` : `Pin ${plugin.name}`}
-                    >
-                      <PinIcon size={12} />
-                    </button>
+                      </button>
+                    </Tooltip>
+                    <Tooltip content={isPinned ? "Unpin source" : "Pin source to top"}>
+                      <button
+                        type="button"
+                        className={`${styles.PinBtn} ${isPinned ? styles.PinBtnActive : ""}`}
+                        onClick={() => void togglePinPlugin(plugin.id)}
+                        aria-label={isPinned ? `Unpin ${plugin.name}` : `Pin ${plugin.name}`}
+                      >
+                        <PinIcon size={12} />
+                      </button>
+                    </Tooltip>
                   </div>
                 );
               })
@@ -965,50 +969,53 @@ export function BrowseOnline({
               </div>
 
               <div className={styles.HeaderActions}>
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setUrlResolveError("");
-                    setUrlNeedsAuthPluginId("");
-                    setIsUrlDialogOpen(true);
-                  }}
-                  title="Open or import a web novel directly from its URL"
-                >
-                  <Link2Icon size={13} />
-                  <span>Open URL</span>
-                </Button>
-
-                {activePlugin && pluginFilters.length > 0 && mode === "popular" && (
+                <Tooltip content="Open or import a web novel directly from its URL">
                   <Button
                     variant="secondary"
-                    className={appliedFilters.length > 0 ? styles.FilterBtnActive : undefined}
-                    onClick={() => setIsFiltersOpen(true)}
-                    title={`Filter popular novels on ${activePlugin.name}`}
+                    onClick={() => {
+                      setUrlResolveError("");
+                      setUrlNeedsAuthPluginId("");
+                      setIsUrlDialogOpen(true);
+                    }}
                   >
-                    <SlidersHorizontalIcon size={13} />
-                    <span>Filters</span>
-                    {appliedFilters.length > 0 && (
-                      <span className={styles.FilterCountBadge}>{appliedFilters.length}</span>
-                    )}
+                    <Link2Icon size={13} />
+                    <span>Open URL</span>
                   </Button>
+                </Tooltip>
+
+                {activePlugin && pluginFilters.length > 0 && mode === "popular" && (
+                  <Tooltip content={`Filter popular novels on ${activePlugin.name}`}>
+                    <Button
+                      variant="secondary"
+                      className={appliedFilters.length > 0 ? styles.FilterBtnActive : undefined}
+                      onClick={() => setIsFiltersOpen(true)}
+                    >
+                      <SlidersHorizontalIcon size={13} />
+                      <span>Filters</span>
+                      {appliedFilters.length > 0 && (
+                        <span className={styles.FilterCountBadge}>{appliedFilters.length}</span>
+                      )}
+                    </Button>
+                  </Tooltip>
                 )}
 
                 {activePlugin && (
-                  <Button
-                    variant="secondary"
-                    onClick={() =>
-                      void handleAuthenticatePlugin(activePlugin.id, () => void fetchNovels())
-                    }
-                    disabled={isAuthenticating}
-                    title={`Open browser to sign in or verify ${activePlugin.name}`}
-                  >
-                    {isAuthenticating ? (
-                      <LoaderCircleIcon size={13} className="theia-spin" />
-                    ) : (
-                      <ShieldAlertIcon size={13} />
-                    )}
-                    <span>{isAuthenticating ? "Verifying…" : "Verify"}</span>
-                  </Button>
+                  <Tooltip content={`Open browser to sign in or verify ${activePlugin.name}`}>
+                    <Button
+                      variant="secondary"
+                      onClick={() =>
+                        void handleAuthenticatePlugin(activePlugin.id, () => void fetchNovels())
+                      }
+                      disabled={isAuthenticating}
+                    >
+                      {isAuthenticating ? (
+                        <LoaderCircleIcon size={13} className="theia-spin" />
+                      ) : (
+                        <ShieldAlertIcon size={13} />
+                      )}
+                      <span>{isAuthenticating ? "Verifying…" : "Verify"}</span>
+                    </Button>
+                  </Tooltip>
                 )}
 
                 <div className={styles.ModeTabs} role="group" aria-label="Browse mode">
@@ -1056,20 +1063,22 @@ export function BrowseOnline({
                   disabled={!selectedPluginId}
                 />
                 {searchInput && (
-                  <button
-                    type="button"
-                    className={styles.ClearSearchBtn}
-                    onClick={() => {
-                      setSearchInput("");
-                      setSubmittedQuery("");
-                      if (mode === "search") {
-                        setNovels([]);
-                      }
-                    }}
-                    title="Clear search"
-                  >
-                    <XIcon size={14} />
-                  </button>
+                  <Tooltip content="Clear search">
+                    <button
+                      type="button"
+                      className={styles.ClearSearchBtn}
+                      onClick={() => {
+                        setSearchInput("");
+                        setSubmittedQuery("");
+                        if (mode === "search") {
+                          setNovels([]);
+                        }
+                      }}
+                      aria-label="Clear search"
+                    >
+                      <XIcon size={14} />
+                    </button>
+                  </Tooltip>
                 )}
               </div>
 
@@ -1227,10 +1236,12 @@ export function BrowseOnline({
                           fallbackBg={coverBgFromKey(key)}
                         />
                         {isAdded && (
-                          <span className={styles.AddedBadge} title="Added to shelf">
-                            <CheckIcon size={11} />
-                            <span>Saved</span>
-                          </span>
+                          <Tooltip content="Added to shelf">
+                            <span className={styles.AddedBadge}>
+                              <CheckIcon size={11} />
+                              <span>Saved</span>
+                            </span>
+                          </Tooltip>
                         )}
                       </div>
                       <div className={styles.NovelCardMeta}>
@@ -1713,28 +1724,28 @@ export function BrowseOnline({
                   filteredChapters.map((ch, idx) => {
                     const isOpeningThis = openingChapterPath === ch.path;
                     return (
-                      <button
-                        key={`${ch.path}-${idx}`}
-                        type="button"
-                        className={styles.ChapterRowBtn}
-                        disabled={isImportingDetail || !onOpenChapter}
-                        onClick={() => void handleOpenChapterFromDetail(ch.path)}
-                        title={`Open "${ch.name}" in reader`}
-                      >
-                        <span className={styles.ChapterName}>{ch.name}</span>
-                        <span className={styles.ChapterRowRight}>
-                          {ch.releaseTime && (
-                            <span className={styles.ChapterDate}>{ch.releaseTime}</span>
-                          )}
-                          {isOpeningThis ? (
-                            <LoaderCircleIcon size={13} className="theia-spin" />
-                          ) : (
-                            onOpenChapter && (
-                              <span className={styles.ChapterOpenHint}>Read</span>
-                            )
-                          )}
-                        </span>
-                      </button>
+                      <Tooltip key={`${ch.path}-${idx}`} content={`Open "${ch.name}" in reader`}>
+                        <button
+                          type="button"
+                          className={styles.ChapterRowBtn}
+                          disabled={isImportingDetail || !onOpenChapter}
+                          onClick={() => void handleOpenChapterFromDetail(ch.path)}
+                        >
+                          <span className={styles.ChapterName}>{ch.name}</span>
+                          <span className={styles.ChapterRowRight}>
+                            {ch.releaseTime && (
+                              <span className={styles.ChapterDate}>{ch.releaseTime}</span>
+                            )}
+                            {isOpeningThis ? (
+                              <LoaderCircleIcon size={13} className="theia-spin" />
+                            ) : (
+                              onOpenChapter && (
+                                <span className={styles.ChapterOpenHint}>Read</span>
+                              )
+                            )}
+                          </span>
+                        </button>
+                      </Tooltip>
                     );
                   })
                 )}

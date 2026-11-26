@@ -19,6 +19,7 @@ import { Button } from "./button.component";
 import { Modal } from "./modal.component";
 import { getReaderThemeClass, readerShellIconButtonClass } from "./reader-shell.component";
 import type { ReaderTheme } from "./reading-appearance-controls.component";
+import { Tooltip } from "./tooltip.component";
 import styles from "./reader-translation-control.module.css";
 
 export type TranslationDisplayMode = "original" | "translated" | "bilingual";
@@ -88,18 +89,19 @@ export function ReaderTranslationControl({
   return (
     <>
       <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger
-        className={`${readerShellIconButtonClass} ${isActive ? styles.TriggerActive : ""}`}
-        title={isTranslating ? "Translating…" : "Translate Chapter"}
-        aria-label="Translate chapter"
-        disabled={disabled}
-      >
-        {isTranslating ? (
-          <LoaderCircleIcon size={17} className="theia-spin" />
-        ) : (
-          <LanguagesIcon size={17} />
-        )}
-      </Popover.Trigger>
+      <Tooltip content={isTranslating ? "Translating…" : "Translate Chapter"}>
+        <Popover.Trigger
+          className={`${readerShellIconButtonClass} ${isActive ? styles.TriggerActive : ""}`}
+          aria-label="Translate chapter"
+          disabled={disabled}
+        >
+          {isTranslating ? (
+            <LoaderCircleIcon size={17} className="theia-spin" />
+          ) : (
+            <LanguagesIcon size={17} />
+          )}
+        </Popover.Trigger>
+      </Tooltip>
 
       <Popover.Portal>
         <Popover.Positioner className={styles.Positioner} sideOffset={8} align="end">
@@ -188,9 +190,11 @@ export function ReaderTranslationControl({
             ) : (
               <div className={styles.ReadyBody}>
                 <div className={styles.MetaRow}>
-                  <span className={styles.ModelPill} title={status.model.modelPath}>
-                    {status.model.modelName}
-                  </span>
+                  <Tooltip content={status.model.modelPath}>
+                    <span className={styles.ModelPill}>
+                      {status.model.modelName}
+                    </span>
+                  </Tooltip>
                   {isCached && hasTranslation && (
                     <span className={styles.CachedPill}>CACHED</span>
                   )}
@@ -280,16 +284,17 @@ export function ReaderTranslationControl({
                         <span>{hasTranslation ? "Show Translation" : actionLabel}</span>
                       </Button>
                       {hasTranslation && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={disabled || isClearing}
-                          onClick={() => onTranslate(true)}
-                          title="Re-run local translation and overwrite cache"
-                        >
-                          <RefreshCwIcon size={12} />
-                          <span>Retranslate</span>
-                        </Button>
+                        <Tooltip content="Re-run local translation and overwrite cache">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={disabled || isClearing}
+                            onClick={() => onTranslate(true)}
+                          >
+                            <RefreshCwIcon size={12} />
+                            <span>Retranslate</span>
+                          </Button>
+                        </Tooltip>
                       )}
                     </>
                   )}
@@ -297,38 +302,40 @@ export function ReaderTranslationControl({
 
                 {(onClearCurrent || onClearAll) && (
                   <div className={styles.CacheActionsRow}>
-                    <Button
-                      variant="danger-outline"
-                      size="sm"
-                      disabled={!hasTranslation || isTranslating || isClearing || !onClearCurrent}
-                      onClick={() => void onClearCurrent?.()}
-                      title={`Clear cached ${targetLang} translation for current chapter`}
-                    >
-                      <Trash2Icon size={12} />
-                      <span>Clear Current</span>
-                    </Button>
-                    <Button
-                      variant="danger-outline"
-                      size="sm"
-                      disabled={
-                        isTranslating ||
-                        isClearing ||
-                        !onClearAll ||
-                        bookTranslationCount <= 0
-                      }
-                      onClick={() => {
-                        setOpen(false);
-                        setIsConfirmClearAllOpen(true);
-                      }}
-                      title="Clear all cached translations for this book"
-                    >
-                      <Trash2Icon size={12} />
-                      <span>
-                        {bookTranslationCount > 0
-                          ? `Clear All (${bookTranslationCount})`
-                          : "Clear All"}
-                      </span>
-                    </Button>
+                    <Tooltip content={`Clear cached ${targetLang} translation for current chapter`}>
+                      <Button
+                        variant="danger-outline"
+                        size="sm"
+                        disabled={!hasTranslation || isTranslating || isClearing || !onClearCurrent}
+                        onClick={() => void onClearCurrent?.()}
+                      >
+                        <Trash2Icon size={12} />
+                        <span>Clear Current</span>
+                      </Button>
+                    </Tooltip>
+                    <Tooltip content="Clear all cached translations for this book">
+                      <Button
+                        variant="danger-outline"
+                        size="sm"
+                        disabled={
+                          isTranslating ||
+                          isClearing ||
+                          !onClearAll ||
+                          bookTranslationCount <= 0
+                        }
+                        onClick={() => {
+                          setOpen(false);
+                          setIsConfirmClearAllOpen(true);
+                        }}
+                      >
+                        <Trash2Icon size={12} />
+                        <span>
+                          {bookTranslationCount > 0
+                            ? `Clear All (${bookTranslationCount})`
+                            : "Clear All"}
+                        </span>
+                      </Button>
+                    </Tooltip>
                   </div>
                 )}
               </div>

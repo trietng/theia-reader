@@ -11,6 +11,7 @@ import {
 import { type DragEvent, useId, useState } from "react";
 import styles from "./sidebar.module.css";
 import type { Bookshelf, ViewMode } from "./bookshelf.types";
+import { Tooltip } from "./tooltip.component";
 
 export interface SidebarProps {
   isOpen?: boolean;
@@ -132,15 +133,16 @@ export function Sidebar({
           <span className={styles.CountBadge}>{shelves.length}</span>
         </div>
 
-        <button
-          type="button"
-          className={styles.NewShelfBtn}
-          onClick={() => setIsCreatingShelf(true)}
-          title="Create a new bookshelf"
-        >
-          <PlusIcon size={14} />
-          <span>New Shelf</span>
-        </button>
+        <Tooltip content="Create a new bookshelf">
+          <button
+            type="button"
+            className={styles.NewShelfBtn}
+            onClick={() => setIsCreatingShelf(true)}
+          >
+            <PlusIcon size={14} />
+            <span>New Shelf</span>
+          </button>
+        </Tooltip>
       </div>
 
       {/* ── Inline Creation Row ── */}
@@ -214,22 +216,26 @@ export function Sidebar({
                     }}
                   />
                   <div className={styles.InlineEditActions}>
-                    <button
-                      type="button"
-                      className={styles.ShelfActionBtn}
-                      onClick={() => handleSaveRename(shelf.id)}
-                      title="Save rename"
-                    >
-                      <CheckIcon size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.ShelfActionBtn}
-                      onClick={handleCancelRename}
-                      title="Cancel"
-                    >
-                      <XIcon size={14} />
-                    </button>
+                    <Tooltip content="Save rename">
+                      <button
+                        type="button"
+                        className={styles.ShelfActionBtn}
+                        onClick={() => handleSaveRename(shelf.id)}
+                        aria-label="Save rename"
+                      >
+                        <CheckIcon size={14} />
+                      </button>
+                    </Tooltip>
+                    <Tooltip content="Cancel">
+                      <button
+                        type="button"
+                        className={styles.ShelfActionBtn}
+                        onClick={handleCancelRename}
+                        aria-label="Cancel"
+                      >
+                        <XIcon size={14} />
+                      </button>
+                    </Tooltip>
                   </div>
                 </li>
               );
@@ -250,12 +256,11 @@ export function Sidebar({
                 }`}
               >
                 {/* Drag Handle Indicator */}
-                <span
-                  className={styles.DragHandle}
-                  title="Drag to swap bookshelf position"
-                >
-                  <GripVerticalIcon size={13} />
-                </span>
+                <Tooltip content="Drag to swap bookshelf position">
+                  <span className={styles.DragHandle}>
+                    <GripVerticalIcon size={13} />
+                  </span>
+                </Tooltip>
 
                 <button
                   type="button"
@@ -272,28 +277,32 @@ export function Sidebar({
                 </button>
 
                 <div className={styles.ShelfActions}>
-                  <button
-                    type="button"
-                    className={styles.ShelfActionBtn}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleStartRename(shelf);
-                    }}
-                    title={`Rename "${shelf.name}"`}
-                  >
-                    <PencilIcon size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.ShelfActionBtn} ${styles.ShelfActionBtnDanger}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteShelfRequest(shelf);
-                    }}
-                    title={`Delete "${shelf.name}"`}
-                  >
-                    <Trash2Icon size={13} />
-                  </button>
+                  <Tooltip content={`Rename "${shelf.name}"`}>
+                    <button
+                      type="button"
+                      className={styles.ShelfActionBtn}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleStartRename(shelf);
+                      }}
+                      aria-label={`Rename "${shelf.name}"`}
+                    >
+                      <PencilIcon size={13} />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={`Delete "${shelf.name}"`}>
+                    <button
+                      type="button"
+                      className={`${styles.ShelfActionBtn} ${styles.ShelfActionBtnDanger}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteShelfRequest(shelf);
+                      }}
+                      aria-label={`Delete "${shelf.name}"`}
+                    >
+                      <Trash2Icon size={13} />
+                    </button>
+                  </Tooltip>
                 </div>
               </li>
             );
@@ -303,23 +312,24 @@ export function Sidebar({
 
       {/* ── Left Bottom Button: Browse (Strictly excluded from drag) ── */}
       <div className={styles.BottomSection}>
-        <button
-          type="button"
-          className={`${styles.BrowseButton} ${
-            viewMode === "browse" ? styles.BrowseButtonActive : ""
-          }`}
-          onClick={onSelectBrowse}
-          title="Browse online sources"
-        >
-          <div className={styles.BrowseIconWrapper}>
-            <GlobeIcon size={18} />
-          </div>
-          <div className={styles.BrowseTextGroup}>
-            <span className={styles.BrowseTitle}>Browse</span>
-            <span className={styles.BrowseSubtitle}>Online Sources</span>
-          </div>
-          <span className={styles.BrowseBadge}>Web</span>
-        </button>
+        <Tooltip content="Browse online sources" side="top">
+          <button
+            type="button"
+            className={`${styles.BrowseButton} ${
+              viewMode === "browse" ? styles.BrowseButtonActive : ""
+            }`}
+            onClick={onSelectBrowse}
+          >
+            <div className={styles.BrowseIconWrapper}>
+              <GlobeIcon size={18} />
+            </div>
+            <div className={styles.BrowseTextGroup}>
+              <span className={styles.BrowseTitle}>Browse</span>
+              <span className={styles.BrowseSubtitle}>Online Sources</span>
+            </div>
+            <span className={styles.BrowseBadge}>Web</span>
+          </button>
+        </Tooltip>
       </div>
     </aside>
   );

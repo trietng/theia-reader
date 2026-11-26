@@ -1,0 +1,38 @@
+.Positioner {
+  outline: 0;
+  z-index: 10000;
+  pointer-events: none;
+}
+
+.Popup {
+  background: #2e3134; /* inverse-surface */
+  color: #eff1f5; /* inverse-on-surface */
+  font-family: "Hanken Grotesk", sans-serif; /* ui-label */
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  padding: 4px 8px;
+  border-radius: 0.25rem; /* 4px — Standard UI */
+  max-width: 300px;
+  word-break: break-word;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+
+.Popup[data-starting-style],
+.Popup[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.96);
+}
+
+:global([data-theme="dark"]) .Popup,
+:global(.dark) .Popup {
+  background: #2e3134;
+  color: #eff1f5;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}

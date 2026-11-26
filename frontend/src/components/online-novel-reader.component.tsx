@@ -55,6 +55,7 @@ import {
   ReaderTranslationControl,
   type TranslationDisplayMode,
 } from "./reader-translation-control.component";
+import { Tooltip } from "./tooltip.component";
 import styles from "./online-novel-reader.module.css";
 
 export interface OnlineNovelReaderProps {
@@ -911,41 +912,44 @@ export function OnlineNovelReader({
   const contentsPanel = (
     <>
       <div className={styles.SidebarToolbar}>
-        <button
-          type="button"
-          className={styles.ToolbarBtn}
-          onClick={() => void handleRefreshPlaylist()}
-          disabled={isRefreshingPlaylist || isLoadingPlaylist}
-          title="Refetch entire chapter list from source"
-        >
-          <RefreshCwIcon size={12} className={isRefreshingPlaylist ? "theia-spin" : undefined} />
-          <span>{isRefreshingPlaylist ? "Refreshing…" : "Refresh List"}</span>
-        </button>
-
-        <button
-          type="button"
-          className={styles.ToolbarBtn}
-          onClick={openBatchDialog}
-          disabled={
-            isLoadingPlaylist || chapters.length === 0 || Boolean(batchProgress?.active)
-          }
-          title="Pre-cache chapters for offline reading"
-        >
-          <DownloadIcon size={12} />
-          <span>Download</span>
-        </button>
-
-        {(playlist?.cachedStubbedCount ?? 0) > 0 && (
+        <Tooltip content="Refetch entire chapter list from source">
           <button
             type="button"
-            className={`${styles.ToolbarBtn} ${styles.ToolbarBtnDanger}`}
-            onClick={() => setIsConfirmClearStubbedOpen(true)}
-            disabled={isClearingStubbed}
-            title="Delete locally cached JSON files for stubbed chapters"
+            className={styles.ToolbarBtn}
+            onClick={() => void handleRefreshPlaylist()}
+            disabled={isRefreshingPlaylist || isLoadingPlaylist}
           >
-            <Trash2Icon size={12} />
-            <span>Clear Stubbed ({playlist?.cachedStubbedCount})</span>
+            <RefreshCwIcon size={12} className={isRefreshingPlaylist ? "theia-spin" : undefined} />
+            <span>{isRefreshingPlaylist ? "Refreshing…" : "Refresh List"}</span>
           </button>
+        </Tooltip>
+
+        <Tooltip content="Pre-cache chapters for offline reading">
+          <button
+            type="button"
+            className={styles.ToolbarBtn}
+            onClick={openBatchDialog}
+            disabled={
+              isLoadingPlaylist || chapters.length === 0 || Boolean(batchProgress?.active)
+            }
+          >
+            <DownloadIcon size={12} />
+            <span>Download</span>
+          </button>
+        </Tooltip>
+
+        {(playlist?.cachedStubbedCount ?? 0) > 0 && (
+          <Tooltip content="Delete locally cached JSON files for stubbed chapters">
+            <button
+              type="button"
+              className={`${styles.ToolbarBtn} ${styles.ToolbarBtnDanger}`}
+              onClick={() => setIsConfirmClearStubbedOpen(true)}
+              disabled={isClearingStubbed}
+            >
+              <Trash2Icon size={12} />
+              <span>Clear Stubbed ({playlist?.cachedStubbedCount})</span>
+            </button>
+          </Tooltip>
         )}
       </div>
 
@@ -963,17 +967,18 @@ export function OnlineNovelReader({
             </span>
             <div className={styles.BatchProgressActions}>
               {batchProgress.active ? (
-                <button
-                  type="button"
-                  className={styles.BatchTinyBtn}
-                  onClick={() => {
-                    batchCancelRef.current = true;
-                  }}
-                  title="Stop downloading"
-                >
-                  <SquareIcon size={10} />
-                  <span>Stop</span>
-                </button>
+                <Tooltip content="Stop downloading">
+                  <button
+                    type="button"
+                    className={styles.BatchTinyBtn}
+                    onClick={() => {
+                      batchCancelRef.current = true;
+                    }}
+                  >
+                    <SquareIcon size={10} />
+                    <span>Stop</span>
+                  </button>
+                </Tooltip>
               ) : (
                 <>
                   {batchProgress.needsAuth && playlist?.pluginId && (
@@ -1059,57 +1064,58 @@ export function OnlineNovelReader({
                 key={`${ch.path}-${idx}`}
                 className={`${styles.TocItemRow} ${isActive ? styles.TocItemActive : ""}`}
               >
-                <button
-                  type="button"
-                  className={styles.TocSelectBtn}
-                  onClick={() => void openChapter(ch.path)}
-                  title={ch.name}
-                >
-                  <span className={styles.TocChapterTitle}>{ch.name}</span>
-                  <span className={styles.TocBadges}>
-                    {ch.cached ? (
-                      <>
-                        <span
-                          className={styles.BadgeCached}
-                          title={
-                            ch.stubbed ? "Cached locally (stubbed on source)" : "Cached locally"
-                          }
-                        >
-                          CACHED
-                        </span>
-                        {ch.stubbed && (
-                          <span
-                            className={styles.BadgeStubNote}
-                            title="Removed from source; reading from local cache"
+                <Tooltip content={ch.name} side="right">
+                  <button
+                    type="button"
+                    className={styles.TocSelectBtn}
+                    onClick={() => void openChapter(ch.path)}
+                  >
+                    <span className={styles.TocChapterTitle}>{ch.name}</span>
+                    <span className={styles.TocBadges}>
+                      {ch.cached ? (
+                        <>
+                          <Tooltip
+                            content={
+                              ch.stubbed ? "Cached locally (stubbed on source)" : "Cached locally"
+                            }
                           >
-                            STUB
+                            <span className={styles.BadgeCached}>
+                              CACHED
+                            </span>
+                          </Tooltip>
+                          {ch.stubbed && (
+                            <Tooltip content="Removed from source; reading from local cache">
+                              <span className={styles.BadgeStubNote}>
+                                STUB
+                              </span>
+                            </Tooltip>
+                          )}
+                        </>
+                      ) : ch.stubbed ? (
+                        <Tooltip content="Removed from source and not cached locally">
+                          <span className={styles.BadgeStubbed}>
+                            STUBBED
                           </span>
-                        )}
-                      </>
-                    ) : ch.stubbed ? (
-                      <span
-                        className={styles.BadgeStubbed}
-                        title="Removed from source and not cached locally"
-                      >
-                        STUBBED
-                      </span>
-                    ) : null}
-                  </span>
-                </button>
+                        </Tooltip>
+                      ) : null}
+                    </span>
+                  </button>
+                </Tooltip>
 
-                <button
-                  type="button"
-                  className={styles.ChapterRefetchBtn}
-                  disabled={isRefetchingThis || isLoadingChapter}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void openChapter(ch.path, true);
-                  }}
-                  title={`Refetch "${ch.name}"`}
-                  aria-label={`Refetch ${ch.name}`}
-                >
-                  <RefreshCwIcon size={12} className={isRefetchingThis ? "theia-spin" : undefined} />
-                </button>
+                <Tooltip content={`Refetch "${ch.name}"`}>
+                  <button
+                    type="button"
+                    className={styles.ChapterRefetchBtn}
+                    disabled={isRefetchingThis || isLoadingChapter}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void openChapter(ch.path, true);
+                    }}
+                    aria-label={`Refetch ${ch.name}`}
+                  >
+                    <RefreshCwIcon size={12} className={isRefetchingThis ? "theia-spin" : undefined} />
+                  </button>
+                </Tooltip>
               </div>
             );
           })
@@ -1177,16 +1183,17 @@ export function OnlineNovelReader({
       selectableStage
       headerExtraActions={
         <>
-          <button
-            type="button"
-            className={`${readerShellIconButtonClass}`}
-            disabled={!chapterData || isLoadingChapter}
-            onClick={() => openFindBar()}
-            title="Find in Chapter (Ctrl+F)"
-            aria-label="Find in chapter"
-          >
-            <SearchIcon size={17} />
-          </button>
+          <Tooltip content="Find in Chapter (Ctrl+F)">
+            <button
+              type="button"
+              className={`${readerShellIconButtonClass}`}
+              disabled={!chapterData || isLoadingChapter}
+              onClick={() => openFindBar()}
+              aria-label="Find in chapter"
+            >
+              <SearchIcon size={17} />
+            </button>
+          </Tooltip>
           <ReaderTranslationControl
             theme={appearance.theme}
             status={translationStatus}
@@ -1212,31 +1219,33 @@ export function OnlineNovelReader({
             onOpenSettings={onOpenTranslationSettings}
           />
           {activeChapterPath && (
-            <button
-              type="button"
-              className={readerShellIconButtonClass}
-              disabled={isLoadingChapter || refetchingChapterPath === activeChapterPath}
-              onClick={() => void openChapter(activeChapterPath, true)}
-              title="Refetch current chapter from source"
-              aria-label="Refetch current chapter"
-            >
-              <RefreshCwIcon
-                size={17}
-                className={refetchingChapterPath === activeChapterPath ? "theia-spin" : undefined}
-              />
-            </button>
+            <Tooltip content="Refetch current chapter from source">
+              <button
+                type="button"
+                className={readerShellIconButtonClass}
+                disabled={isLoadingChapter || refetchingChapterPath === activeChapterPath}
+                onClick={() => void openChapter(activeChapterPath, true)}
+                aria-label="Refetch current chapter"
+              >
+                <RefreshCwIcon
+                  size={17}
+                  className={refetchingChapterPath === activeChapterPath ? "theia-spin" : undefined}
+                />
+              </button>
+            </Tooltip>
           )}
           {onRefreshCover && (
-            <button
-              type="button"
-              className={readerShellIconButtonClass}
-              disabled={isRefreshingCover}
-              onClick={() => void handleRefreshCoverClick()}
-              title={coverStatusMsg || "Refresh cover from source"}
-              aria-label="Refresh cover from source"
-            >
-              <ImageIcon size={17} className={isRefreshingCover ? "theia-spin" : undefined} />
-            </button>
+            <Tooltip content={coverStatusMsg || "Refresh cover from source"}>
+              <button
+                type="button"
+                className={readerShellIconButtonClass}
+                disabled={isRefreshingCover}
+                onClick={() => void handleRefreshCoverClick()}
+                aria-label="Refresh cover from source"
+              >
+                <ImageIcon size={17} className={isRefreshingCover ? "theia-spin" : undefined} />
+              </button>
+            </Tooltip>
           )}
         </>
       }
@@ -1524,14 +1533,15 @@ export function OnlineNovelReader({
                   : "Refetching chapter…"}
               </span>
               {isTranslating && (
-                <button
-                  type="button"
-                  className={styles.BannerStopBtn}
-                  onClick={handleCancelTranslation}
-                  title="Stop translation"
-                >
-                  Stop
-                </button>
+                <Tooltip content="Stop translation">
+                  <button
+                    type="button"
+                    className={styles.BannerStopBtn}
+                    onClick={handleCancelTranslation}
+                  >
+                    Stop
+                  </button>
+                </Tooltip>
               )}
             </div>
           )}

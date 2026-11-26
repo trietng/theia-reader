@@ -20,6 +20,7 @@ import styles from "./bookshelf-content.module.css";
 import { type Book, type Bookshelf, formatRelativeTime } from "./bookshelf.types";
 import { Button } from "./button.component";
 import { EmptyState } from "./empty-state.component";
+import { Tooltip } from "./tooltip.component";
 
 function BookCoverArt({ book }: { book: Book }) {
   const [coverUrl, setCoverUrl] = useState<string | null | undefined>(
@@ -165,33 +166,27 @@ export function BookshelfContent({
           </div>
 
           {/* Shelf Actions */}
-          <Button
-            variant="secondary"
-            onClick={() => onStartRename(shelf)}
-            title="Rename this bookshelf"
-          >
-            <PencilIcon size={13} />
-            <span>Rename</span>
-          </Button>
+          <Tooltip content="Rename this bookshelf">
+            <Button variant="secondary" onClick={() => onStartRename(shelf)}>
+              <PencilIcon size={13} />
+              <span>Rename</span>
+            </Button>
+          </Tooltip>
 
-          <Button
-            variant="danger-outline"
-            onClick={() => onRequestDelete(shelf)}
-            title="Remove this bookshelf"
-          >
-            <Trash2Icon size={13} />
-            <span>Remove</span>
-          </Button>
+          <Tooltip content="Remove this bookshelf">
+            <Button variant="danger-outline" onClick={() => onRequestDelete(shelf)}>
+              <Trash2Icon size={13} />
+              <span>Remove</span>
+            </Button>
+          </Tooltip>
 
           {onOpenReader && (
-            <Button
-              variant="secondary"
-              onClick={onOpenReader}
-              title="Open EPUB in reader"
-            >
-              <BookMarkedIcon size={14} />
-              <span>Open Reader</span>
-            </Button>
+            <Tooltip content="Open EPUB in reader">
+              <Button variant="secondary" onClick={onOpenReader}>
+                <BookMarkedIcon size={14} />
+                <span>Open Reader</span>
+              </Button>
+            </Tooltip>
           )}
 
           <Button variant="primary" onClick={handleImport}>
@@ -211,41 +206,42 @@ export function BookshelfContent({
                   const otherShelves = allShelves.filter((s) => s.id !== shelf.id);
                   return (
                     <ContextMenu.Root key={book.id}>
-                      <ContextMenu.Trigger
-                        render={
-                          <article
-                            className={styles.BookCard}
-                            tabIndex={0}
-                            onClick={() => onOpenBook?.(book)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                onOpenBook?.(book);
-                              }
-                            }}
-                            style={{ cursor: "pointer" }}
-                            title={`Read "${book.title}"`}
-                          />
-                        }
-                      >
-                        <div
-                          className={`${styles.BookCoverWrapper} ${
-                            book.coverLink ? styles.BookCoverWrapperHasImage : ""
-                          }`}
+                      <Tooltip content={`Read "${book.title}"`}>
+                        <ContextMenu.Trigger
+                          render={
+                            <article
+                              className={styles.BookCard}
+                              tabIndex={0}
+                              onClick={() => onOpenBook?.(book)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  onOpenBook?.(book);
+                                }
+                              }}
+                              style={{ cursor: "pointer" }}
+                            />
+                          }
                         >
-                          <BookCoverArt book={book} />
-                        </div>
-
-                        <div className={styles.BookCardInfo}>
-                          <h4 className={styles.BookTitle}>{book.title}</h4>
-                          <p className={styles.BookAuthor}>{book.author}</p>
-                          <div className={styles.BookMetaRow}>
-                            <span className={styles.ProgressBadge}>
-                              {book.progress}%
-                            </span>
-                            <span className={styles.LastRead}>{formatRelativeTime(book.lastRead)}</span>
+                          <div
+                            className={`${styles.BookCoverWrapper} ${
+                              book.coverLink ? styles.BookCoverWrapperHasImage : ""
+                            }`}
+                          >
+                            <BookCoverArt book={book} />
                           </div>
-                        </div>
-                      </ContextMenu.Trigger>
+
+                          <div className={styles.BookCardInfo}>
+                            <h4 className={styles.BookTitle}>{book.title}</h4>
+                            <p className={styles.BookAuthor}>{book.author}</p>
+                            <div className={styles.BookMetaRow}>
+                              <span className={styles.ProgressBadge}>
+                                {book.progress}%
+                              </span>
+                              <span className={styles.LastRead}>{formatRelativeTime(book.lastRead)}</span>
+                            </div>
+                          </div>
+                        </ContextMenu.Trigger>
+                      </Tooltip>
 
                       <ContextMenu.Portal>
                         <ContextMenu.Positioner className={styles.ContextMenuPositioner}>

@@ -9,6 +9,7 @@ import {
 } from "../utils/web-search";
 import { getReaderThemeClass } from "./reader-shell.component";
 import type { ReaderTheme } from "./reading-appearance-controls.component";
+import { Tooltip } from "./tooltip.component";
 import styles from "./reader-context-menu.module.css";
 
 export interface ReaderContextMenuState {
@@ -149,25 +150,29 @@ export function ReaderContextMenu({
       </button>
 
       {onDefine && (
-        <button
-          type="button"
-          role="menuitem"
-          className={styles.Item}
-          disabled={!menu.canDefine}
-          title={
+        <Tooltip
+          side="right"
+          content={
             menu.canDefine
               ? "Look up English definitions on Wiktionary"
               : "Available for original English text only"
           }
-          onClick={() => {
-            if (!menu.canDefine) return;
-            onClose();
-            onDefine(selectedText);
-          }}
         >
-          <BookOpenTextIcon size={14} className={styles.ItemIcon} />
-          <span>Dictionary</span>
-        </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={styles.Item}
+            disabled={!menu.canDefine}
+            onClick={() => {
+              if (!menu.canDefine) return;
+              onClose();
+              onDefine(selectedText);
+            }}
+          >
+            <BookOpenTextIcon size={14} className={styles.ItemIcon} />
+            <span>Dictionary</span>
+          </button>
+        </Tooltip>
       )}
 
       <div className={styles.Separator} role="separator" />

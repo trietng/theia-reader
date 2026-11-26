@@ -1,6 +1,5 @@
 import { Menubar } from "@base-ui/react";
 import { Menu } from "@base-ui/react/menu";
-import { Tooltip } from "@base-ui/react/tooltip";
 import { Dialogs, Events, Window } from "@wailsio/runtime";
 import {
   CheckIcon,
@@ -22,6 +21,7 @@ import styles from "./app-bar.module.css";
 import type { Book } from "./bookshelf.types";
 import type { ActiveReaderCommands } from "./reader-commands.types";
 import type { SettingsTab } from "./settings-dialog.component";
+import { Tooltip } from "./tooltip.component";
 
 export interface AppBarProps {
   isDarkMode?: boolean;
@@ -376,15 +376,19 @@ export function AppBar({
                           {recentBooks.length > 0 ? (
                             <>
                               {recentBooks.map((book) => (
-                                <Menu.Item
+                                <Tooltip
                                   key={book.id}
-                                  className={styles.MenuItem}
-                                  onClick={() => onOpenBook?.(book)}
-                                  title={`${book.title} — ${book.author}`}
+                                  content={`${book.title} — ${book.author}`}
+                                  side="right"
                                 >
-                                  <span className={styles.MenuItemText}>{book.title}</span>
-                                  <span className={styles.MenuShortcut}>{book.progress}%</span>
-                                </Menu.Item>
+                                  <Menu.Item
+                                    className={styles.MenuItem}
+                                    onClick={() => onOpenBook?.(book)}
+                                  >
+                                    <span className={styles.MenuItemText}>{book.title}</span>
+                                    <span className={styles.MenuShortcut}>{book.progress}%</span>
+                                  </Menu.Item>
+                                </Tooltip>
                               ))}
                               {onClearRecentBooks && (
                                 <>
@@ -753,14 +757,15 @@ export function AppBar({
           {isTranslationModelLoaded && (
             <>
               <Menu.Root>
-                <Menu.Trigger
-                  className={styles.ModelStatusPill}
-                  title="Local translation model loaded in memory"
-                  aria-label="Local translation model loaded in memory"
-                >
-                  <CpuIcon size={12} />
-                  <span>Model Loaded</span>
-                </Menu.Trigger>
+                <Tooltip content="Local translation model loaded in memory" sideOffset={4}>
+                  <Menu.Trigger
+                    className={styles.ModelStatusPill}
+                    aria-label="Local translation model loaded in memory"
+                  >
+                    <CpuIcon size={12} />
+                    <span>Model Loaded</span>
+                  </Menu.Trigger>
+                </Tooltip>
                 <Menu.Portal>
                   <Menu.Positioner className={styles.MenuPositioner} sideOffset={4} align="end">
                     <Menu.Popup className={styles.MenuPopup}>
@@ -786,91 +791,60 @@ export function AppBar({
           )}
         </div>
 
-        <Tooltip.Root>
-          <Tooltip.Trigger
-            delay={500}
+        <Tooltip content={isDarkMode ? "Light mode" : "Dark mode"} sideOffset={4}>
+          <button
+            type="button"
             className={styles.WindowBtn}
             onClick={toggleTheme}
             aria-label={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
           >
             {isDarkMode ? <SunIcon size={14} /> : <MoonIcon size={14} />}
-          </Tooltip.Trigger>
-          <Tooltip.Portal>
-            <Tooltip.Positioner className={styles.TooltipPositioner} sideOffset={4}>
-              <Tooltip.Popup className={styles.Tooltip}>
-                {isDarkMode ? "Light mode" : "Dark mode"}
-              </Tooltip.Popup>
-            </Tooltip.Positioner>
-          </Tooltip.Portal>
-        </Tooltip.Root>
+          </button>
+        </Tooltip>
 
-        <Tooltip.Root>
-          <Tooltip.Trigger
-            delay={500}
+        <Tooltip content={isFullscreen ? "Exit fullscreen" : "Fullscreen"} sideOffset={4}>
+          <button
+            type="button"
             className={styles.WindowBtn}
             onClick={toggleFullscreen}
             aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
           >
             {isFullscreen ? <MinimizeIcon size={14} /> : <MaximizeIcon size={14} />}
-          </Tooltip.Trigger>
-          <Tooltip.Portal>
-            <Tooltip.Positioner className={styles.TooltipPositioner} sideOffset={4}>
-              <Tooltip.Popup className={styles.Tooltip}>
-                {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-              </Tooltip.Popup>
-            </Tooltip.Positioner>
-          </Tooltip.Portal>
-        </Tooltip.Root>
+          </button>
+        </Tooltip>
 
-        <Tooltip.Root>
-          <Tooltip.Trigger
-            delay={500}
+        <Tooltip content="Minimise" sideOffset={4}>
+          <button
+            type="button"
             className={styles.WindowBtn}
             onClick={minimiseWindow}
             aria-label="Minimise"
           >
             <MinusIcon size={14} />
-          </Tooltip.Trigger>
-          <Tooltip.Portal>
-            <Tooltip.Positioner className={styles.TooltipPositioner} sideOffset={4}>
-              <Tooltip.Popup className={styles.Tooltip}>Minimise</Tooltip.Popup>
-            </Tooltip.Positioner>
-          </Tooltip.Portal>
-        </Tooltip.Root>
+          </button>
+        </Tooltip>
 
-        <Tooltip.Root>
-          <Tooltip.Trigger
-            delay={500}
+        <Tooltip content={isMaximized ? "Restore" : "Maximise"} sideOffset={4}>
+          <button
+            type="button"
             className={styles.WindowBtn}
             onClick={toggleMaximise}
             aria-label={isMaximized ? "Restore" : "Maximise"}
           >
             {isMaximized ? <Minimize2Icon size={14} /> : <SquareIcon size={14} />}
-          </Tooltip.Trigger>
-          <Tooltip.Portal>
-            <Tooltip.Positioner className={styles.TooltipPositioner} sideOffset={4}>
-              <Tooltip.Popup className={styles.Tooltip}>
-                {isMaximized ? "Restore" : "Maximise"}
-              </Tooltip.Popup>
-            </Tooltip.Positioner>
-          </Tooltip.Portal>
-        </Tooltip.Root>
+          </button>
+        </Tooltip>
 
-        <Tooltip.Root>
-          <Tooltip.Trigger
-            delay={500}
+        <Tooltip content="Close" sideOffset={4}>
+          <button
+            type="button"
             className={`${styles.WindowBtn} ${styles.CloseBtn}`}
             onClick={closeWindow}
             aria-label="Close"
           >
             <XIcon size={14} />
-          </Tooltip.Trigger>
-          <Tooltip.Portal>
-            <Tooltip.Positioner className={styles.TooltipPositioner} sideOffset={4}>
-              <Tooltip.Popup className={styles.Tooltip}>Close</Tooltip.Popup>
-            </Tooltip.Positioner>
-          </Tooltip.Portal>
-        </Tooltip.Root>
+          </button>
+        </Tooltip>
       </div>
     </div>
   );

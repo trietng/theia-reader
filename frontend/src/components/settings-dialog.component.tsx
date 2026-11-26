@@ -51,6 +51,7 @@ import {
   type ReadingAppearanceValue,
 } from "./reading-appearance-controls.component";
 import { ToggleSwitch } from "./toggle-switch.component";
+import { Tooltip } from "./tooltip.component";
 import styles from "./settings-dialog.module.css";
 
 export type SettingsTab = "general" | "reading" | "online" | "translation" | "storage";
@@ -1053,19 +1054,22 @@ export function SettingsDialog({
                         <div className={styles.RepoList}>
                           {pluginRepos.map((repo) => (
                             <div key={repo} className={styles.RepoRow}>
-                              <span className={styles.RepoUrl} title={repo}>
-                                {repo}
-                              </span>
-                              <button
-                                type="button"
-                                className={styles.RepoRemoveBtn}
-                                disabled={isSavingRepo}
-                                onClick={() => void handleRemovePluginRepo(repo)}
-                                title="Remove repository"
-                                aria-label={`Remove repository ${repo}`}
-                              >
-                                <Trash2Icon size={13} />
-                              </button>
+                              <Tooltip content={repo}>
+                                <span className={styles.RepoUrl}>
+                                  {repo}
+                                </span>
+                              </Tooltip>
+                              <Tooltip content="Remove repository">
+                                <button
+                                  type="button"
+                                  className={styles.RepoRemoveBtn}
+                                  disabled={isSavingRepo}
+                                  onClick={() => void handleRemovePluginRepo(repo)}
+                                  aria-label={`Remove repository ${repo}`}
+                                >
+                                  <Trash2Icon size={13} />
+                                </button>
+                              </Tooltip>
                             </div>
                           ))}
                         </div>

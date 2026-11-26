@@ -228,8 +228,7 @@
 
 /* Menu popup (Level 2 — Floating HUD) */
 
-.MenuPositioner,
-.TooltipPositioner {
+.MenuPositioner {
   outline: 0;
   z-index: 200;
 }
@@ -407,26 +406,4 @@
 .CloseBtn:hover {
   background: #ba1a1a;
   color: #ffffff;
-}
-
-/* ── Tooltip ─────────────────────────────────────────────────────────── */
-
-.Tooltip {
-  background: #2e3134;
-  color: #eff1f5;
-  font-family: "Hanken Grotesk", sans-serif;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 16px;
-  letter-spacing: 0.02em;
-  padding: 4px 8px;
-  border-radius: 0.25rem;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-}
-
-:global([data-theme="dark"]) .Tooltip,
-:global(.dark) .Tooltip {
-  background: #2e3134;
-  color: #eff1f5;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
 }

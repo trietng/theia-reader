@@ -1,5 +1,6 @@
 import { ChevronDownIcon, ChevronUpIcon, SearchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { Tooltip } from "./tooltip.component";
 import styles from "./reader-find-bar.module.css";
 
 export interface ReaderFindBarProps {
@@ -94,48 +95,52 @@ export function ReaderFindBar({
         </span>
       )}
 
-      <button
-        type="button"
-        className={`${styles.ToggleBtn} ${matchCase ? styles.ToggleBtnActive : ""}`}
-        onClick={() => onMatchCaseChange(!matchCase)}
-        title="Match Case"
-        aria-label="Match case"
-        aria-pressed={matchCase}
-      >
-        Aa
-      </button>
+      <Tooltip content="Match Case">
+        <button
+          type="button"
+          className={`${styles.ToggleBtn} ${matchCase ? styles.ToggleBtnActive : ""}`}
+          onClick={() => onMatchCaseChange(!matchCase)}
+          aria-label="Match case"
+          aria-pressed={matchCase}
+        >
+          Aa
+        </button>
+      </Tooltip>
 
       <div className={styles.Divider} />
 
-      <button
-        type="button"
-        className={styles.NavBtn}
-        disabled={matchCount === 0}
-        onClick={onPrev}
-        title="Previous Match (Shift+Enter)"
-        aria-label="Previous match"
-      >
-        <ChevronUpIcon size={15} />
-      </button>
-      <button
-        type="button"
-        className={styles.NavBtn}
-        disabled={matchCount === 0}
-        onClick={onNext}
-        title="Next Match (Enter)"
-        aria-label="Next match"
-      >
-        <ChevronDownIcon size={15} />
-      </button>
-      <button
-        type="button"
-        className={styles.NavBtn}
-        onClick={onClose}
-        title="Close Find Bar (Esc)"
-        aria-label="Close find bar"
-      >
-        <XIcon size={14} />
-      </button>
+      <Tooltip content="Previous Match (Shift+Enter)">
+        <button
+          type="button"
+          className={styles.NavBtn}
+          disabled={matchCount === 0}
+          onClick={onPrev}
+          aria-label="Previous match"
+        >
+          <ChevronUpIcon size={15} />
+        </button>
+      </Tooltip>
+      <Tooltip content="Next Match (Enter)">
+        <button
+          type="button"
+          className={styles.NavBtn}
+          disabled={matchCount === 0}
+          onClick={onNext}
+          aria-label="Next match"
+        >
+          <ChevronDownIcon size={15} />
+        </button>
+      </Tooltip>
+      <Tooltip content="Close Find Bar (Esc)">
+        <button
+          type="button"
+          className={styles.NavBtn}
+          onClick={onClose}
+          aria-label="Close find bar"
+        >
+          <XIcon size={14} />
+        </button>
+      </Tooltip>
     </div>
   );
 }

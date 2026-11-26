@@ -22,6 +22,7 @@ import {
   ReadingAppearanceControls,
   type ReadingAppearanceValue,
 } from "./reading-appearance-controls.component";
+import { Tooltip } from "./tooltip.component";
 import styles from "./reader-shell.module.css";
 
 export function getReaderThemeClass(theme: ReaderTheme): string {
@@ -205,63 +206,66 @@ export function ReaderShell({
     >
       {/* ── Floating Exit Fullscreen Button (Zen Mode) ── */}
       {isZenMode && (
-        <button
-          type="button"
-          className={styles.ExitZenButton}
-          onClick={() => setIsZenMode(false)}
-          title="Exit Zen Fullscreen (Esc)"
-          aria-label="Exit Zen Fullscreen"
-        >
-          <Minimize2Icon size={15} />
-          <span>Exit Fullscreen</span>
-        </button>
+        <Tooltip content="Exit Zen Fullscreen (Esc)">
+          <button
+            type="button"
+            className={styles.ExitZenButton}
+            onClick={() => setIsZenMode(false)}
+            aria-label="Exit Zen Fullscreen"
+          >
+            <Minimize2Icon size={15} />
+            <span>Exit Fullscreen</span>
+          </button>
+        </Tooltip>
       )}
 
       {/* ── Top Header Bar ── */}
       <header className={`${styles.Header} ${isZenMode ? styles.HeaderHidden : ""}`}>
         <div className={styles.HeaderLeft}>
           {onBack && (
-            <button
-              type="button"
-              className={styles.IconButton}
-              onClick={onBack}
-              title="Return to Bookshelf"
-              aria-label="Return to Bookshelf"
-            >
-              <ArrowLeftIcon size={18} />
-            </button>
+            <Tooltip content="Return to Bookshelf">
+              <button
+                type="button"
+                className={styles.IconButton}
+                onClick={onBack}
+                aria-label="Return to Bookshelf"
+              >
+                <ArrowLeftIcon size={18} />
+              </button>
+            </Tooltip>
           )}
 
-          <button
-            type="button"
-            className={`${styles.IconButton} ${isSidebarOpen ? styles.IconButtonActive : ""}`}
-            onClick={() => setIsSidebarOpen((v) => !v)}
-            title={isSidebarOpen ? "Hide Contents" : "Show Contents"}
-            aria-label="Toggle contents panel"
-          >
-            <MenuIcon size={18} />
-          </button>
+          <Tooltip content={isSidebarOpen ? "Hide Contents" : "Show Contents"}>
+            <button
+              type="button"
+              className={`${styles.IconButton} ${isSidebarOpen ? styles.IconButtonActive : ""}`}
+              onClick={() => setIsSidebarOpen((v) => !v)}
+              aria-label="Toggle contents panel"
+            >
+              <MenuIcon size={18} />
+            </button>
+          </Tooltip>
 
           <div className={styles.Divider} />
 
           <div className={styles.BookTitleGroup}>
-            <span className={styles.BrandLabel} title={title}>
-              {title}
-            </span>
+            <Tooltip content={title}>
+              <span className={styles.BrandLabel}>{title}</span>
+            </Tooltip>
             {author && (
               <>
                 <span className={styles.BreadcrumbSep}>/</span>
-                <span className={styles.BookTitleText} title={author}>
-                  {author}
-                </span>
+                <Tooltip content={author}>
+                  <span className={styles.BookTitleText}>{author}</span>
+                </Tooltip>
               </>
             )}
             {chapterLabel && (
               <>
                 <span className={styles.BreadcrumbSep}>•</span>
-                <span className={styles.ChapterText} title={chapterLabel}>
-                  {chapterLabel}
-                </span>
+                <Tooltip content={chapterLabel}>
+                  <span className={styles.ChapterText}>{chapterLabel}</span>
+                </Tooltip>
               </>
             )}
           </div>
@@ -271,13 +275,14 @@ export function ReaderShell({
           {headerExtraActions}
 
           <Popover.Root open={isAppearanceOpen} onOpenChange={setIsAppearanceOpen}>
-            <Popover.Trigger
-              className={`${styles.IconButton} ${isAppearanceOpen ? styles.IconButtonActive : ""}`}
-              title="Appearance & Typography"
-              aria-label="Appearance & Typography"
-            >
-              <TypeIcon size={18} />
-            </Popover.Trigger>
+            <Tooltip content="Appearance & Typography">
+              <Popover.Trigger
+                className={`${styles.IconButton} ${isAppearanceOpen ? styles.IconButtonActive : ""}`}
+                aria-label="Appearance & Typography"
+              >
+                <TypeIcon size={18} />
+              </Popover.Trigger>
+            </Tooltip>
             <Popover.Portal>
               <Popover.Positioner className={styles.PopoverPositioner} sideOffset={8} align="end">
                 <Popover.Popup className={`${styles.Popover} ${themeClass}`}>
@@ -294,27 +299,29 @@ export function ReaderShell({
           </Popover.Root>
 
           {bookmarksEnabled && (
-            <button
-              type="button"
-              className={`${styles.IconButton} ${isBookmarked ? styles.IconButtonActive : ""}`}
-              onClick={onToggleBookmark}
-              disabled={bookmarkDisabled}
-              title={bookmarkTitle}
-              aria-label={bookmarkTitle}
-            >
-              <BookmarkIcon size={18} />
-            </button>
+            <Tooltip content={bookmarkTitle}>
+              <button
+                type="button"
+                className={`${styles.IconButton} ${isBookmarked ? styles.IconButtonActive : ""}`}
+                onClick={onToggleBookmark}
+                disabled={bookmarkDisabled}
+                aria-label={bookmarkTitle}
+              >
+                <BookmarkIcon size={18} />
+              </button>
+            </Tooltip>
           )}
 
-          <button
-            type="button"
-            className={styles.IconButton}
-            onClick={() => setIsZenMode((v) => !v)}
-            title={isZenMode ? "Exit Zen Mode" : "Zen Fullscreen"}
-            aria-label="Toggle zen mode"
-          >
-            {isZenMode ? <Minimize2Icon size={18} /> : <Maximize2Icon size={18} />}
-          </button>
+          <Tooltip content={isZenMode ? "Exit Zen Mode" : "Zen Fullscreen"}>
+            <button
+              type="button"
+              className={styles.IconButton}
+              onClick={() => setIsZenMode((v) => !v)}
+              aria-label="Toggle zen mode"
+            >
+              {isZenMode ? <Minimize2Icon size={18} /> : <Maximize2Icon size={18} />}
+            </button>
+          </Tooltip>
         </div>
       </header>
 
@@ -398,36 +405,38 @@ export function ReaderShell({
                             </div>
                             <div className={styles.BookmarkActions}>
                               {onEditBookmarkNote && (
-                                <button
-                                  type="button"
-                                  className={styles.BookmarkActionBtn}
-                                  title={bm.note ? "Edit bookmark note" : "Add bookmark note"}
-                                  aria-label={bm.note ? "Edit bookmark note" : "Add bookmark note"}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setEditingBookmarkId(bm.id);
-                                    setEditingBookmarkNote(bm.note ?? "");
-                                  }}
-                                >
-                                  <PencilIcon size={13} />
-                                </button>
+                                <Tooltip content={bm.note ? "Edit bookmark note" : "Add bookmark note"}>
+                                  <button
+                                    type="button"
+                                    className={styles.BookmarkActionBtn}
+                                    aria-label={bm.note ? "Edit bookmark note" : "Add bookmark note"}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setEditingBookmarkId(bm.id);
+                                      setEditingBookmarkNote(bm.note ?? "");
+                                    }}
+                                  >
+                                    <PencilIcon size={13} />
+                                  </button>
+                                </Tooltip>
                               )}
                               {onDeleteBookmark && (
-                                <button
-                                  type="button"
-                                  className={`${styles.BookmarkActionBtn} ${styles.BookmarkActionBtnDanger}`}
-                                  title="Delete bookmark"
-                                  aria-label="Delete bookmark"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (editingBookmarkId === bm.id) {
-                                      setEditingBookmarkId(null);
-                                    }
-                                    onDeleteBookmark(bm);
-                                  }}
-                                >
-                                  <Trash2Icon size={13} />
-                                </button>
+                                <Tooltip content="Delete bookmark">
+                                  <button
+                                    type="button"
+                                    className={`${styles.BookmarkActionBtn} ${styles.BookmarkActionBtnDanger}`}
+                                    aria-label="Delete bookmark"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (editingBookmarkId === bm.id) {
+                                        setEditingBookmarkId(null);
+                                      }
+                                      onDeleteBookmark(bm);
+                                    }}
+                                  >
+                                    <Trash2Icon size={13} />
+                                  </button>
+                                </Tooltip>
                               )}
                               {!onEditBookmarkNote && !onDeleteBookmark && (
                                 <BookMarkedIcon size={14} color="var(--reader-primary)" />
@@ -460,23 +469,25 @@ export function ReaderShell({
                                   }
                                 }}
                               />
-                              <button
-                                type="submit"
-                                className={styles.BookmarkActionBtn}
-                                title="Save note"
-                                aria-label="Save note"
-                              >
-                                <CheckIcon size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                className={styles.BookmarkActionBtn}
-                                title="Cancel"
-                                aria-label="Cancel editing note"
-                                onClick={() => setEditingBookmarkId(null)}
-                              >
-                                <XIcon size={13} />
-                              </button>
+                              <Tooltip content="Save note">
+                                <button
+                                  type="submit"
+                                  className={styles.BookmarkActionBtn}
+                                  aria-label="Save note"
+                                >
+                                  <CheckIcon size={13} />
+                                </button>
+                              </Tooltip>
+                              <Tooltip content="Cancel">
+                                <button
+                                  type="button"
+                                  className={styles.BookmarkActionBtn}
+                                  aria-label="Cancel editing note"
+                                  onClick={() => setEditingBookmarkId(null)}
+                                >
+                                  <XIcon size={13} />
+                                </button>
+                              </Tooltip>
                             </form>
                           ) : (
                             bm.note && <p className={styles.BookmarkNote}>{bm.note}</p>
@@ -504,26 +515,28 @@ export function ReaderShell({
       {/* ── Footer Scrubber ── */}
       <footer className={`${styles.Footer} ${isZenMode ? styles.FooterHidden : ""}`}>
         <div className={styles.FooterNavGroup}>
-          <button
-            type="button"
-            className={styles.IconButton}
-            disabled={prevDisabled}
-            onClick={onPrev}
-            title={prevTitle}
-            aria-label={prevTitle}
-          >
-            <ChevronLeftIcon size={18} />
-          </button>
-          <button
-            type="button"
-            className={styles.IconButton}
-            disabled={nextDisabled}
-            onClick={onNext}
-            title={nextTitle}
-            aria-label={nextTitle}
-          >
-            <ChevronRightIcon size={18} />
-          </button>
+          <Tooltip content={prevTitle} side="top">
+            <button
+              type="button"
+              className={styles.IconButton}
+              disabled={prevDisabled}
+              onClick={onPrev}
+              aria-label={prevTitle}
+            >
+              <ChevronLeftIcon size={18} />
+            </button>
+          </Tooltip>
+          <Tooltip content={nextTitle} side="top">
+            <button
+              type="button"
+              className={styles.IconButton}
+              disabled={nextDisabled}
+              onClick={onNext}
+              aria-label={nextTitle}
+            >
+              <ChevronRightIcon size={18} />
+            </button>
+          </Tooltip>
         </div>
 
         <div className={styles.FooterSliderGroup}>

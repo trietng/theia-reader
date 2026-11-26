@@ -16,6 +16,7 @@ import { Button } from "./button.component";
 import { Modal } from "./modal.component";
 import { getReaderThemeClass } from "./reader-shell.component";
 import type { ReaderTheme } from "./reading-appearance-controls.component";
+import { Tooltip } from "./tooltip.component";
 import styles from "./reader-dictionary-modal.module.css";
 
 export interface ReaderDictionaryModalProps {
@@ -196,15 +197,16 @@ export function ReaderDictionaryModal({
 
                     <div className={styles.WordHeaderActions}>
                       {wordRes.wiktionaryUrl && (
-                        <button
-                          type="button"
-                          className={styles.WikiLinkBtn}
-                          onClick={() => void openExternal(wordRes.wiktionaryUrl)}
-                          title="Open entry on Wiktionary"
-                        >
-                          <span>Wiktionary</span>
-                          <ExternalLinkIcon size={11} />
-                        </button>
+                        <Tooltip content="Open entry on Wiktionary">
+                          <button
+                            type="button"
+                            className={styles.WikiLinkBtn}
+                            onClick={() => void openExternal(wordRes.wiktionaryUrl)}
+                          >
+                            <span>Wiktionary</span>
+                            <ExternalLinkIcon size={11} />
+                          </button>
+                        </Tooltip>
                       )}
                     </div>
                   </div>

@@ -44,6 +44,7 @@ import {
   ReaderTranslationControl,
   type TranslationDisplayMode,
 } from "./reader-translation-control.component";
+import { Tooltip } from "./tooltip.component";
 import styles from "./epub-reader.module.css";
 
 interface EpubSearchHit {
@@ -738,8 +739,14 @@ export function EpubReader({
         containerRef.current.replaceChildren(view);
         viewRef.current = view;
 
-        // Open book
-        await view.open(source);
+        // Open book (foliate-js expects a File with a .name property, not a bare Blob)
+        const openTarget =
+          source instanceof Blob && !(source instanceof File)
+            ? new File([source], `${bookRef.current?.id || "book"}.epub`, {
+                type: source.type || "application/epub+zip",
+              })
+            : source;
+        await view.open(openTarget);
 
         // Attach iframe load listener BEFORE view.init() so the first section is captured too
         view.addEventListener("load", ((e: CustomEvent<{ doc?: Document; index?: number }>) => {
@@ -1254,16 +1261,17 @@ export function EpubReader({
       onAppearanceChange={setAppearance}
       headerExtraActions={
         <>
-          <button
-            type="button"
-            className={readerShellIconButtonClass}
-            disabled={!isBookLoaded || isLoading}
-            onClick={() => openSearchSidebar()}
-            title="Search in Book (Ctrl+F)"
-            aria-label="Search in book"
-          >
-            <SearchIcon size={17} />
-          </button>
+          <Tooltip content="Search in Book (Ctrl+F)">
+            <button
+              type="button"
+              className={readerShellIconButtonClass}
+              disabled={!isBookLoaded || isLoading}
+              onClick={() => openSearchSidebar()}
+              aria-label="Search in book"
+            >
+              <SearchIcon size={17} />
+            </button>
+          </Tooltip>
           <ReaderTranslationControl
             theme={appearance.theme}
             status={translationStatus}
@@ -1330,28 +1338,30 @@ export function EpubReader({
                   }
                 }}
               />
-              <button
-                type="button"
-                className={`${styles.SearchOptionBtn} ${
-                  searchMatchCase ? styles.SearchOptionBtnActive : ""
-                }`}
-                onClick={() => setSearchMatchCase((v) => !v)}
-                title="Match Case"
-                aria-label="Match case"
-                aria-pressed={searchMatchCase}
-              >
-                Aa
-              </button>
-              {searchQuery && (
+              <Tooltip content="Match Case">
                 <button
                   type="button"
-                  className={styles.SearchOptionBtn}
-                  onClick={clearBookSearch}
-                  title="Clear Search"
-                  aria-label="Clear search"
+                  className={`${styles.SearchOptionBtn} ${
+                    searchMatchCase ? styles.SearchOptionBtnActive : ""
+                  }`}
+                  onClick={() => setSearchMatchCase((v) => !v)}
+                  aria-label="Match case"
+                  aria-pressed={searchMatchCase}
                 >
-                  <XIcon size={13} />
+                  Aa
                 </button>
+              </Tooltip>
+              {searchQuery && (
+                <Tooltip content="Clear Search">
+                  <button
+                    type="button"
+                    className={styles.SearchOptionBtn}
+                    onClick={clearBookSearch}
+                    aria-label="Clear search"
+                  >
+                    <XIcon size={13} />
+                  </button>
+                </Tooltip>
               )}
             </div>
 
@@ -1378,26 +1388,28 @@ export function EpubReader({
                       : "No matches"}
                 </span>
                 <div className={styles.SearchStepGroup}>
-                  <button
-                    type="button"
-                    className={styles.SearchOptionBtn}
-                    disabled={flatSearchHits.length === 0}
-                    onClick={() => stepSearchHit(-1)}
-                    title="Previous Match (Shift+Enter)"
-                    aria-label="Previous match"
-                  >
-                    <ChevronUpIcon size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.SearchOptionBtn}
-                    disabled={flatSearchHits.length === 0}
-                    onClick={() => stepSearchHit(1)}
-                    title="Next Match (Enter)"
-                    aria-label="Next match"
-                  >
-                    <ChevronDownIcon size={14} />
-                  </button>
+                  <Tooltip content="Previous Match (Shift+Enter)">
+                    <button
+                      type="button"
+                      className={styles.SearchOptionBtn}
+                      disabled={flatSearchHits.length === 0}
+                      onClick={() => stepSearchHit(-1)}
+                      aria-label="Previous match"
+                    >
+                      <ChevronUpIcon size={14} />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Next Match (Enter)">
+                    <button
+                      type="button"
+                      className={styles.SearchOptionBtn}
+                      disabled={flatSearchHits.length === 0}
+                      onClick={() => stepSearchHit(1)}
+                      aria-label="Next match"
+                    >
+                      <ChevronDownIcon size={14} />
+                    </button>
+                  </Tooltip>
                 </div>
               </div>
             )}
@@ -1631,26 +1643,28 @@ export function EpubReader({
         )}
 
         {/* Left page turn button */}
-        <button
-          type="button"
-          className={styles.NavButtonLeft}
-          onClick={() => viewRef.current?.goLeft()}
-          title="Previous Page (Left Arrow)"
-          aria-label="Previous page"
-        >
-          <ChevronLeftIcon size={24} />
-        </button>
+        <Tooltip content="Previous Page (Left Arrow)" side="right">
+          <button
+            type="button"
+            className={styles.NavButtonLeft}
+            onClick={() => viewRef.current?.goLeft()}
+            aria-label="Previous page"
+          >
+            <ChevronLeftIcon size={24} />
+          </button>
+        </Tooltip>
 
         {/* Right page turn button */}
-        <button
-          type="button"
-          className={styles.NavButtonRight}
-          onClick={() => viewRef.current?.goRight()}
-          title="Next Page (Right Arrow)"
-          aria-label="Next page"
-        >
-          <ChevronRightIcon size={24} />
-        </button>
+        <Tooltip content="Next Page (Right Arrow)" side="left">
+          <button
+            type="button"
+            className={styles.NavButtonRight}
+            onClick={() => viewRef.current?.goRight()}
+            aria-label="Next page"
+          >
+            <ChevronRightIcon size={24} />
+          </button>
+        </Tooltip>
 
         {/* Spine crease texture (only in 2-column paginated spread) */}
         {appearance.layoutFlow === "paginated" && isTwoColumnSpread && (

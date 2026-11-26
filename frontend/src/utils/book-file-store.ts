@@ -41,13 +41,17 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(chunks.join(""));
 }
 
-function base64ToBlob(base64: string, mimeType = "application/epub+zip"): Blob {
+function base64ToFile(
+  base64: string,
+  filename: string,
+  mimeType = "application/epub+zip",
+): File {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
-  return new Blob([bytes], { type: mimeType });
+  return new File([bytes], filename, { type: mimeType });
 }
 
 /**
@@ -83,9 +87,9 @@ export async function getBookFile(
   try {
     const base64 = await BookshelfService.GetBookFile(bookId);
     if (!base64) return undefined;
-    const blob = base64ToBlob(base64);
-    memoryCache.set(bookId, blob);
-    return blob;
+    const file = base64ToFile(base64, `${bookId}.epub`);
+    memoryCache.set(bookId, file);
+    return file;
   } catch (err) {
     console.warn("Failed to retrieve book file from app data:", err);
     return undefined;

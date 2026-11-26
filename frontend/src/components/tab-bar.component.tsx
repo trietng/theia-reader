@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import styles from "./tab-bar.module.css";
 import type { TabItem } from "./bookshelf.types";
+import { Tooltip } from "./tooltip.component";
 
 interface TabBarProps {
   isSidebarOpen: boolean;
@@ -30,19 +31,20 @@ export function TabBar({
   return (
     <div className={styles.TabBarRoot}>
       {/* ── Sidebar Toggle Button ── */}
-      <button
-        type="button"
-        className={styles.SidebarToggleBtn}
-        onClick={onToggleSidebar}
-        title={isSidebarOpen ? "Hide sidebar" : "Show sidebar"}
-        aria-label={isSidebarOpen ? "Hide sidebar" : "Show sidebar"}
-      >
-        {isSidebarOpen ? (
-          <PanelLeftCloseIcon size={16} />
-        ) : (
-          <PanelLeftOpenIcon size={16} />
-        )}
-      </button>
+      <Tooltip content={isSidebarOpen ? "Hide sidebar" : "Show sidebar"}>
+        <button
+          type="button"
+          className={styles.SidebarToggleBtn}
+          onClick={onToggleSidebar}
+          aria-label={isSidebarOpen ? "Hide sidebar" : "Show sidebar"}
+        >
+          {isSidebarOpen ? (
+            <PanelLeftCloseIcon size={16} />
+          ) : (
+            <PanelLeftOpenIcon size={16} />
+          )}
+        </button>
+      </Tooltip>
 
       {/* ── Horizontal Tabs ── */}
       <Tabs.Root
@@ -80,18 +82,19 @@ export function TabBar({
 
                 <span className={styles.TabTitle}>{tab.title}</span>
 
-                <button
-                  type="button"
-                  className={styles.TabCloseBtn}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onCloseTab(tab.id);
-                  }}
-                  title={`Close "${tab.title}"`}
-                  aria-label={`Close "${tab.title}"`}
-                >
-                  <XIcon size={12} />
-                </button>
+                <Tooltip content={`Close "${tab.title}"`}>
+                  <button
+                    type="button"
+                    className={styles.TabCloseBtn}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCloseTab(tab.id);
+                    }}
+                    aria-label={`Close "${tab.title}"`}
+                  >
+                    <XIcon size={12} />
+                  </button>
+                </Tooltip>
               </Tabs.Tab>
             );
           })}
