@@ -128,9 +128,9 @@ export function OnlineNovelReader({
   const batchCancelRef = useRef(false);
   const lastBatchPathsRef = useRef<string[]>([]);
 
-  // TOC filter & reading appearance
+  // TOC filter & reading appearance (layout locked to scrolled for online novels)
   const [tocFilter, setTocFilter] = useState("");
-  const { appearance, setAppearance } = useReadingAppearance(book.id, "scrolled");
+  const { appearance, setAppearance } = useReadingAppearance(book.id, "scrolled", "scrolled");
   const appearanceRef = useRef(appearance);
   appearanceRef.current = appearance;
   const webSearchEngine = useWebSearchEngine(translationRefreshKey);
@@ -1176,6 +1176,7 @@ export function OnlineNovelReader({
       onBack={onBack}
       appearance={appearance}
       onAppearanceChange={setAppearance}
+      lockedLayoutFlow="scrolled"
       sidebarWidth={320}
       sidebarToggleSeq={sidebarToggleSeq}
       zenMode={isZenMode}

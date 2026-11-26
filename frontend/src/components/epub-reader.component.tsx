@@ -575,24 +575,29 @@ export function EpubReader({
       currentSize: number,
       currentLineHeight: number,
       justify: boolean,
+      layoutFlow: LayoutFlow,
     ) => {
       let textColor = "#24272a";
       let linkColor = "#8c4a32";
-      const bodyBg = "transparent";
+      let paperBg = "#fbf8f1";
 
       if (currentTheme === "crisp") {
         textColor = "#191c1f";
         linkColor = "#6f331d";
+        paperBg = "#ffffff";
       } else if (currentTheme === "sepia") {
         textColor = "#382e2b";
         linkColor = "#785600";
+        paperBg = "#f4ebd9";
       } else if (currentTheme === "night") {
         textColor = "#dcd7ce";
         linkColor = "#ffb59c";
+        paperBg = "#1a1c1e";
       }
 
       const origin = window.location.origin;
       const resolvedFontFamily = getFontStack(currentFont);
+      const bodyPadding = layoutFlow === "scrolled" ? "2.5rem 0" : "0";
 
       return `
       @namespace epub "http://www.idpf.org/2007/ops";
@@ -626,13 +631,15 @@ export function EpubReader({
       }
       html {
         color-scheme: ${currentTheme === "night" ? "dark" : "light"};
+        --theme-bg-color: ${paperBg};
+        background-color: ${paperBg} !important;
       }
       body {
-        background-color: ${bodyBg} !important;
+        background-color: ${paperBg} !important;
         color: ${textColor} !important;
         font-family: ${resolvedFontFamily} !important;
         font-size: ${currentSize}px !important;
-        padding: 0 1rem;
+        padding: ${bodyPadding} !important;
       }
       body *:not(code):not(pre):not(kbd):not(samp):not(tt) {
         font-family: ${resolvedFontFamily} !important;
@@ -671,15 +678,25 @@ export function EpubReader({
   useEffect(() => {
     if (!viewRef.current || !viewRef.current.renderer) return;
     try {
+      const renderer = viewRef.current.renderer;
       const css = generateReaderStyles(
         appearance.theme,
         appearance.fontFamily,
         appearance.fontSize,
         appearance.lineHeight,
         appearance.isJustified,
+        appearance.layoutFlow,
       );
-      viewRef.current.renderer.setStyles?.(css);
-      viewRef.current.renderer.setAttribute("flow", appearance.layoutFlow);
+      renderer.setStyles?.(css);
+      if (renderer.getAttribute("margin") !== "52px") {
+        renderer.setAttribute("margin", "52px");
+      }
+      if (renderer.getAttribute("gap") !== "8%") {
+        renderer.setAttribute("gap", "8%");
+      }
+      if (renderer.getAttribute("flow") !== appearance.layoutFlow) {
+        renderer.setAttribute("flow", appearance.layoutFlow);
+      }
     } catch (err) {
       console.warn("Could not apply styles to foliate renderer:", err);
     }
@@ -755,9 +772,12 @@ export function EpubReader({
           activeIframeDocsRef.current.add(doc);
 
           doc.addEventListener("contextmenu", (ev: MouseEvent) => {
-            const selected = doc.defaultView?.getSelection()?.toString().trim() ?? "";
-            if (!selected) return;
             ev.preventDefault();
+            const selected = doc.defaultView?.getSelection()?.toString().trim() ?? "";
+            if (!selected) {
+              setContextMenu(null);
+              return;
+            }
             const frameRect = doc.defaultView?.frameElement?.getBoundingClientRect();
             const canDefine = canUseDictionary(
               translationModeRef.current,
@@ -806,8 +826,11 @@ export function EpubReader({
           currentAppearance.fontSize,
           currentAppearance.lineHeight,
           currentAppearance.isJustified,
+          currentAppearance.layoutFlow,
         );
         view.renderer?.setStyles?.(initialCss);
+        view.renderer?.setAttribute("margin", "52px");
+        view.renderer?.setAttribute("gap", "8%");
         view.renderer?.setAttribute("flow", currentAppearance.layoutFlow);
 
         // Initialize view location

@@ -1102,3 +1102,67 @@ func TestBookshelfService_BookmarkNotes(t *testing.T) {
 		t.Fatalf("expected error updating non-existent bookmark, got nil")
 	}
 }
+
+func TestBookshelfService_OnlineBookForcesScrolledLayout(t *testing.T) {
+	tmpDir := t.TempDir()
+	cs, err := NewConfigServiceWithDir(tmpDir)
+	if err != nil {
+		t.Fatalf("NewConfigServiceWithDir failed: %v", err)
+	}
+	if err := cs.SetReadingAppearance(ReadingAppearance{
+		Theme:       "sepia",
+		FontFamily:  "Literata",
+		FontSize:    19,
+		LineHeight:  1.65,
+		IsJustified: true,
+		LayoutFlow:  "paginated",
+	}); err != nil {
+		t.Fatalf("SetReadingAppearance failed: %v", err)
+	}
+
+	svc, err := NewBookshelfServiceWithPathAndConfig(":memory:", cs)
+	if err != nil {
+		t.Fatalf("NewBookshelfServiceWithPathAndConfig failed: %v", err)
+	}
+	defer svc.Close()
+
+	shelf, err := svc.CreateBookshelf("Web Novels")
+	if err != nil {
+		t.Fatalf("CreateBookshelf failed: %v", err)
+	}
+	book, err := svc.AddBookToShelf(shelf.ID, Book{
+		Title:    "Online Novel",
+		Author:   "Author",
+		IsOnline: true,
+	})
+	if err != nil {
+		t.Fatalf("AddBookToShelf failed: %v", err)
+	}
+
+	got, err := svc.GetBookReadingAppearance(book.ID)
+	if err != nil {
+		t.Fatalf("GetBookReadingAppearance failed: %v", err)
+	}
+	if got.LayoutFlow != "scrolled" || got.Theme != "sepia" {
+		t.Fatalf("expected online book to inherit sepia and force scrolled, got %+v", got)
+	}
+
+	// Attempting to update an online book back to paginated must still persist scrolled
+	if err := svc.UpdateBookReadingAppearance(book.ID, ReadingAppearance{
+		Theme:       "night",
+		FontFamily:  "Georgia",
+		FontSize:    20,
+		LineHeight:  1.65,
+		IsJustified: false,
+		LayoutFlow:  "paginated",
+	}); err != nil {
+		t.Fatalf("UpdateBookReadingAppearance failed: %v", err)
+	}
+	updated, err := svc.GetBookReadingAppearance(book.ID)
+	if err != nil {
+		t.Fatalf("GetBookReadingAppearance after update failed: %v", err)
+	}
+	if updated.LayoutFlow != "scrolled" || updated.Theme != "night" {
+		t.Fatalf("expected layoutFlow=scrolled and theme=night, got %+v", updated)
+	}
+}

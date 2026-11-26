@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import {
+  type LayoutFlow,
   type ReaderTheme,
   ReadingAppearanceControls,
   type ReadingAppearanceValue,
@@ -57,6 +58,7 @@ export interface ReaderShellProps {
   onBack?: () => void;
   appearance: ReadingAppearanceValue;
   onAppearanceChange: (next: ReadingAppearanceValue) => void;
+  lockedLayoutFlow?: LayoutFlow;
   headerExtraActions?: ReactNode;
   isBookmarked?: boolean;
   bookmarkDisabled?: boolean;
@@ -104,6 +106,7 @@ export function ReaderShell({
   onBack,
   appearance,
   onAppearanceChange,
+  lockedLayoutFlow,
   headerExtraActions,
   isBookmarked = false,
   bookmarkDisabled = false,
@@ -292,7 +295,11 @@ export function ReaderShell({
                       <XIcon size={14} />
                     </Popover.Close>
                   </div>
-                  <ReadingAppearanceControls value={appearance} onChange={onAppearanceChange} />
+                  <ReadingAppearanceControls
+                    value={appearance}
+                    onChange={onAppearanceChange}
+                    lockedLayoutFlow={lockedLayoutFlow}
+                  />
                 </Popover.Popup>
               </Popover.Positioner>
             </Popover.Portal>

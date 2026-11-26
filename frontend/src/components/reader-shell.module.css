@@ -28,6 +28,7 @@
 
 /* ── Themes ── */
 .ThemeParchment {
+  color-scheme: light;
   --reader-stage-bg: #ede8dd;
   --reader-paper-bg: #fbf8f1;
   --reader-paper-border: #e2ddd2;
@@ -43,6 +44,7 @@
 }
 
 .ThemeCrisp {
+  color-scheme: light;
   --reader-stage-bg: #f0f2f5;
   --reader-paper-bg: #ffffff;
   --reader-paper-border: #e1e4e8;
@@ -58,6 +60,7 @@
 }
 
 .ThemeSepia {
+  color-scheme: light;
   --reader-stage-bg: #e6dcbe;
   --reader-paper-bg: #f4ebd9;
   --reader-paper-border: #dcd0b7;
@@ -73,6 +76,7 @@
 }
 
 .ThemeNight {
+  color-scheme: dark;
   --reader-stage-bg: #141517;
   --reader-paper-bg: #1a1c1e;
   --reader-paper-border: #2e3134;

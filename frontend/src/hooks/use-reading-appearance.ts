@@ -74,15 +74,18 @@ export function normalizeReadingAppearance(
 
 /**
  * Loads and persists per-book (SQLite) or global (config.json) reading appearance settings
- * with a 200ms debounced write.
+ * with a 200ms debounced write. When lockedFlow is provided, layoutFlow is forced to that value
+ * even if the persisted or inherited appearance specifies another flow.
  */
 export function useReadingAppearance(
   bookId: string | undefined,
   defaultFlow: LayoutFlow = "paginated",
+  lockedFlow?: LayoutFlow,
 ) {
+  const initialFlow = lockedFlow ?? defaultFlow;
   const [appearance, setAppearanceState] = useState<ReadingAppearanceValue>({
     ...DEFAULT_READING_APPEARANCE,
-    layoutFlow: defaultFlow,
+    layoutFlow: initialFlow,
   });
   const [isReady, setIsReady] = useState(false);
   const lastSavedRef = useRef<string>("");
@@ -98,9 +101,14 @@ export function useReadingAppearance(
           : (await ConfigService.GetConfigData()).readingAppearance;
         if (cancelled || !loaded) return;
 
-        const normalized = normalizeReadingAppearance(loaded, defaultFlow);
+        const normalized = normalizeReadingAppearance(loaded, initialFlow);
+        const effective = lockedFlow
+          ? { ...normalized, layoutFlow: lockedFlow }
+          : normalized;
+        // Keep lastSavedRef at the raw normalized value so forcing a lockedFlow
+        // over an inherited "paginated" value persists the corrected flow back to storage.
         lastSavedRef.current = JSON.stringify(normalized);
-        setAppearanceState(normalized);
+        setAppearanceState(effective);
       } catch (err) {
         console.warn("Could not load reading appearance:", err);
       } finally {
@@ -114,7 +122,7 @@ export function useReadingAppearance(
     return () => {
       cancelled = true;
     };
-  }, [bookId, defaultFlow]);
+  }, [bookId, initialFlow, lockedFlow]);
 
   useEffect(() => {
     if (!isReady) return;
@@ -137,9 +145,12 @@ export function useReadingAppearance(
     return () => window.clearTimeout(timer);
   }, [isReady, bookId, appearance]);
 
-  const setAppearance = useCallback((next: ReadingAppearanceValue) => {
-    setAppearanceState(next);
-  }, []);
+  const setAppearance = useCallback(
+    (next: ReadingAppearanceValue) => {
+      setAppearanceState(lockedFlow ? { ...next, layoutFlow: lockedFlow } : next);
+    },
+    [lockedFlow],
+  );
 
   return { appearance, setAppearance, isReady };
 }

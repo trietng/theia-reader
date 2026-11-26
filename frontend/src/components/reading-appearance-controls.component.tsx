@@ -19,6 +19,7 @@ export interface ReadingAppearanceValue {
 export interface ReadingAppearanceControlsProps {
   value: ReadingAppearanceValue;
   onChange: (next: ReadingAppearanceValue) => void;
+  lockedLayoutFlow?: LayoutFlow;
 }
 
 const FONT_OPTIONS: Array<{ value: FontFamily; label: string; styleFont: string }> = [
@@ -38,7 +39,9 @@ const THEME_OPTIONS: Array<{ value: ReaderTheme; label: string; bg: string; fg: 
 export function ReadingAppearanceControls({
   value,
   onChange,
+  lockedLayoutFlow,
 }: ReadingAppearanceControlsProps) {
+  const effectiveLayoutFlow = lockedLayoutFlow ?? value.layoutFlow;
   return (
     <div>
       {/* Typeface Selection */}
@@ -119,21 +122,34 @@ export function ReadingAppearanceControls({
 
       {/* Layout Flow */}
       <div className={styles.Section}>
-        <span className={styles.SectionLabel}>Layout View</span>
+        <div className={styles.SectionHeaderRow}>
+          <span className={styles.SectionLabel}>Layout View</span>
+          {lockedLayoutFlow && <span className={styles.LockedBadge}>Locked</span>}
+        </div>
         <ToggleGroup
           className={styles.ButtonGroup}
-          value={[value.layoutFlow]}
+          disabled={Boolean(lockedLayoutFlow)}
+          value={[effectiveLayoutFlow]}
           onValueChange={(vals) => {
-            const next = vals.find((v) => v !== value.layoutFlow) ?? vals[0];
+            if (lockedLayoutFlow) return;
+            const next = vals.find((v) => v !== effectiveLayoutFlow) ?? vals[0];
             if (next) {
               onChange({ ...value, layoutFlow: next as LayoutFlow });
             }
           }}
         >
-          <Toggle value="paginated" className={styles.ChoiceButton}>
+          <Toggle
+            value="paginated"
+            className={styles.ChoiceButton}
+            disabled={Boolean(lockedLayoutFlow)}
+          >
             Paginated
           </Toggle>
-          <Toggle value="scrolled" className={styles.ChoiceButton}>
+          <Toggle
+            value="scrolled"
+            className={styles.ChoiceButton}
+            disabled={Boolean(lockedLayoutFlow)}
+          >
             Scrolled
           </Toggle>
         </ToggleGroup>

@@ -789,6 +789,9 @@ func (s *BookshelfService) AddBookToShelf(shelfID string, book Book) (*Book, err
 
 	// Seed per-book reading appearance from current config.json for freshly added books
 	appearance := s.defaultReadingAppearance()
+	if book.IsOnline {
+		appearance.LayoutFlow = "scrolled"
+	}
 	justifiedInt := 0
 	if appearance.IsJustified {
 		justifiedInt = 1
@@ -1702,6 +1705,9 @@ func (s *BookshelfService) GetBookReadingAppearance(bookID string) (ReadingAppea
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	var isOnlineInt int
+	_ = s.db.QueryRow("SELECT is_online FROM books WHERE id = ?", bookID).Scan(&isOnlineInt)
+
 	var appearance ReadingAppearance
 	var justifiedInt int
 	err := s.db.QueryRow(`
@@ -1718,13 +1724,21 @@ func (s *BookshelfService) GetBookReadingAppearance(bookID string) (ReadingAppea
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return s.defaultReadingAppearance(), nil
+			def := s.defaultReadingAppearance()
+			if isOnlineInt != 0 {
+				def.LayoutFlow = "scrolled"
+			}
+			return def, nil
 		}
 		return ReadingAppearance{}, fmt.Errorf("failed to query reading appearance for %q: %w", bookID, err)
 	}
 
 	appearance.IsJustified = justifiedInt != 0
-	return NormalizeReadingAppearance(appearance), nil
+	normalized := NormalizeReadingAppearance(appearance)
+	if isOnlineInt != 0 {
+		normalized.LayoutFlow = "scrolled"
+	}
+	return normalized, nil
 }
 
 // UpdateBookReadingAppearance persists per-book reading appearance in SQLite.
@@ -1733,20 +1747,24 @@ func (s *BookshelfService) UpdateBookReadingAppearance(bookID string, appearance
 		return errors.New("book id cannot be empty")
 	}
 	normalized := NormalizeReadingAppearance(appearance)
-	justifiedInt := 0
-	if normalized.IsJustified {
-		justifiedInt = 1
-	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	var dummy string
-	if err := s.db.QueryRow("SELECT id FROM books WHERE id = ?", bookID).Scan(&dummy); err != nil {
+	var isOnlineInt int
+	if err := s.db.QueryRow("SELECT is_online FROM books WHERE id = ?", bookID).Scan(&isOnlineInt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("book with id %q not found", bookID)
 		}
 		return err
+	}
+	if isOnlineInt != 0 {
+		normalized.LayoutFlow = "scrolled"
+	}
+
+	justifiedInt := 0
+	if normalized.IsJustified {
+		justifiedInt = 1
 	}
 
 	_, err := s.db.Exec(`

@@ -56,6 +56,7 @@ declare module "foliate-js" {
     };
     renderer?: {
       setStyles?: (css: string) => void;
+      getAttribute: (name: string) => string | null;
       setAttribute: (name: string, value: string) => void;
       prev: (distance?: number) => Promise<void>;
       next: (distance?: number) => Promise<void>;

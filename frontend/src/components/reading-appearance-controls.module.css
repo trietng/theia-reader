@@ -34,6 +34,14 @@
   font-weight: 600;
 }
 
+.LockedBadge {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+
 .ButtonGroup {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -61,6 +69,22 @@
   border-color: var(--rac-primary, #8c4a32);
   color: var(--rac-primary, #8c4a32);
   font-weight: 600;
+}
+
+.ChoiceButton:disabled,
+.ChoiceButton[data-disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ChoiceButton:disabled:hover,
+.ChoiceButton[data-disabled]:hover {
+  background-color: transparent;
+}
+
+.ChoiceButton[data-pressed]:disabled:hover,
+.ChoiceButton[data-pressed][data-disabled]:hover {
+  background-color: var(--rac-active-bg, rgba(140, 74, 50, 0.12));
 }
 
 .ThemeGrid {
