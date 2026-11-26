@@ -867,6 +867,19 @@ export function EpubReader({
             : source;
         await view.open(openTarget);
 
+        // Guard upstream foliate-js Paginator.render() against null iframe documents:
+        // Paginator's ResizeObserver calls render() -> #scrollToAnchor() -> getVisibleRange(doc)
+        // even while a section iframe is still loading or being torn down.
+        const openedRenderer = view.renderer;
+        if (!view.isFixedLayout && openedRenderer && typeof openedRenderer.render === "function") {
+          const origRender = openedRenderer.render.bind(openedRenderer);
+          openedRenderer.render = () => {
+            const activeDoc = openedRenderer.getContents?.()?.[0]?.doc;
+            if (!activeDoc || !activeDoc.body) return;
+            origRender();
+          };
+        }
+
         // Attach Foliate annotation listeners BEFORE view.init() so the first section renders highlights
         renderedHighlightCfisRef.current = new Set();
         setHighlightPopover(null);
