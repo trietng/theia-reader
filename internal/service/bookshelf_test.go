@@ -1166,3 +1166,186 @@ func TestBookshelfService_OnlineBookForcesScrolledLayout(t *testing.T) {
 		t.Fatalf("expected layoutFlow=scrolled and theme=night, got %+v", updated)
 	}
 }
+
+func TestBookshelfService_Highlights(t *testing.T) {
+	service, err := NewBookshelfServiceWithPath(":memory:")
+	if err != nil {
+		t.Fatalf("failed to create service: %v", err)
+	}
+	defer service.Close()
+
+	shelf, err := service.CreateBookshelf("Highlights Shelf")
+	if err != nil {
+		t.Fatalf("failed to create shelf: %v", err)
+	}
+	book, err := service.AddBookToShelf(shelf.ID, Book{Title: "Annotated Book"})
+	if err != nil {
+		t.Fatalf("failed to add book: %v", err)
+	}
+
+	initial, err := service.GetHighlights(book.ID)
+	if err != nil {
+		t.Fatalf("GetHighlights failed: %v", err)
+	}
+	if len(initial) != 0 {
+		t.Fatalf("expected 0 highlights initially, got %d", len(initial))
+	}
+
+	// Add first highlight with invalid color (should normalize to "amber")
+	h1, err := service.AddHighlight(Highlight{
+		BookID:       book.ID,
+		CFI:          "epubcfi(/6/2!/4/2/1:0,/4/2/1:15)",
+		Quote:        "  The first sentence.  ",
+		Note:         "  Opening hook  ",
+		Color:        "invalid-color",
+		ChapterTitle: "Chapter 1",
+		CreatedAt:    1000,
+		UpdatedAt:    1000,
+	})
+	if err != nil {
+		t.Fatalf("AddHighlight h1 failed: %v", err)
+	}
+	if h1.Color != "amber" || h1.Quote != "The first sentence." || h1.Note != "Opening hook" {
+		t.Fatalf("unexpected normalized highlight h1: %+v", h1)
+	}
+
+	// Add second highlight in sage
+	h2, err := service.AddHighlight(Highlight{
+		BookID:       book.ID,
+		CFI:          "epubcfi(/6/4!/4/2/1:4,/4/2/1:28)",
+		Quote:        "A memorable line.",
+		Color:        "SAGE",
+		ChapterTitle: "Chapter 2",
+		CreatedAt:    2000,
+		UpdatedAt:    2000,
+	})
+	if err != nil {
+		t.Fatalf("AddHighlight h2 failed: %v", err)
+	}
+	if h2.Color != "sage" {
+		t.Fatalf("expected color=sage, got %q", h2.Color)
+	}
+
+	// Upsert same (book_id, cfi) should keep existing ID and update color & note
+	upserted, err := service.AddHighlight(Highlight{
+		BookID:       book.ID,
+		CFI:          h1.CFI,
+		Quote:        "The first sentence.",
+		Note:         "Updated opening note",
+		Color:        "rose",
+		ChapterTitle: "Chapter 1",
+		UpdatedAt:    3000,
+	})
+	if err != nil {
+		t.Fatalf("AddHighlight upsert failed: %v", err)
+	}
+	if upserted.ID != h1.ID || upserted.Color != "rose" || upserted.Note != "Updated opening note" {
+		t.Fatalf("unexpected upserted highlight: %+v", upserted)
+	}
+
+	list, err := service.GetHighlights(book.ID)
+	if err != nil {
+		t.Fatalf("GetHighlights failed: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("expected 2 highlights after upsert, got %d", len(list))
+	}
+	if list[0].ID != h2.ID || list[1].ID != h1.ID {
+		t.Fatalf("expected newest-first order [%s, %s], got [%s, %s]", h2.ID, h1.ID, list[0].ID, list[1].ID)
+	}
+
+	// UpdateHighlight
+	updated, err := service.UpdateHighlight(h2.ID, "lavender", "  Keep this quote  ")
+	if err != nil {
+		t.Fatalf("UpdateHighlight failed: %v", err)
+	}
+	if updated.Color != "lavender" || updated.Note != "Keep this quote" {
+		t.Fatalf("unexpected updated highlight: %+v", updated)
+	}
+
+	// DeleteHighlight
+	if err := service.DeleteHighlight(h1.ID); err != nil {
+		t.Fatalf("DeleteHighlight failed: %v", err)
+	}
+	afterDel, err := service.GetHighlights(book.ID)
+	if err != nil {
+		t.Fatalf("GetHighlights after delete failed: %v", err)
+	}
+	if len(afterDel) != 1 || afterDel[0].ID != h2.ID {
+		t.Fatalf("expected only h2 remaining, got %+v", afterDel)
+	}
+
+	// Deleting parent book cascades to remaining highlights
+	if err := service.DeleteBook(book.ID); err != nil {
+		t.Fatalf("DeleteBook failed: %v", err)
+	}
+	afterCascade, err := service.GetHighlights(book.ID)
+	if err != nil {
+		t.Fatalf("GetHighlights after cascade failed: %v", err)
+	}
+	if len(afterCascade) != 0 {
+		t.Fatalf("expected 0 highlights after book cascade delete, got %d", len(afterCascade))
+	}
+}
+
+func TestBookshelfService_MultiFormatBookFiles(t *testing.T) {
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "bookshelf.sqlite")
+	service, err := NewBookshelfServiceWithPath(dbPath)
+	if err != nil {
+		t.Fatalf("failed to create service: %v", err)
+	}
+	defer service.Close()
+
+	shelf, err := service.CreateBookshelf("Multi-Format")
+	if err != nil {
+		t.Fatalf("failed to create shelf: %v", err)
+	}
+
+	cases := []struct {
+		inputName string
+		wantExt   string
+		payload   []byte
+	}{
+		{"manga-vol1.cbz", ".cbz", []byte("PK\x03\x04cbz-bytes")},
+		{"novel.azw3", ".azw3", []byte("BOOKMOBI-azw3-bytes")},
+		{"story.mobi", ".mobi", []byte("BOOKMOBI-mobi-bytes")},
+		{"classic.fb2", ".fb2", []byte("<?xml version=\"1.0\"?><FictionBook/>")},
+		{"archive.fb2.zip", ".fb2.zip", []byte("PK\x03\x04fb2-zip-bytes")},
+		{"unknown.xyz", ".epub", []byte("PK\x03\x04fallback-epub")},
+	}
+
+	for _, tc := range cases {
+		book, err := service.AddBookToShelf(shelf.ID, Book{Title: tc.inputName})
+		if err != nil {
+			t.Fatalf("AddBookToShelf(%s) failed: %v", tc.inputName, err)
+		}
+
+		storedPath, err := service.SaveBookFileWithName(book.ID, tc.inputName, tc.payload)
+		if err != nil {
+			t.Fatalf("SaveBookFileWithName(%s) failed: %v", tc.inputName, err)
+		}
+		if !strings.HasSuffix(storedPath, book.ID+tc.wantExt) {
+			t.Fatalf("expected stored path ending with %q, got %q", book.ID+tc.wantExt, storedPath)
+		}
+
+		loaded, err := service.GetBookFileWithName(book.ID)
+		if err != nil {
+			t.Fatalf("GetBookFileWithName(%s) failed: %v", tc.inputName, err)
+		}
+		if loaded.Filename != book.ID+tc.wantExt {
+			t.Fatalf("expected filename %q, got %q", book.ID+tc.wantExt, loaded.Filename)
+		}
+		if string(loaded.Data) != string(tc.payload) {
+			t.Fatalf("payload mismatch for %s", tc.inputName)
+		}
+
+		// Delete book must clean up non-EPUB file from disk too
+		if err := service.DeleteBook(book.ID); err != nil {
+			t.Fatalf("DeleteBook(%s) failed: %v", tc.inputName, err)
+		}
+		if _, err := os.Stat(storedPath); !os.IsNotExist(err) {
+			t.Fatalf("expected %q to be deleted with book, stat err=%v", storedPath, err)
+		}
+	}
+}

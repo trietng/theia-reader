@@ -11,11 +11,26 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FoliateView } from "foliate-js";
+import { Overlayer, type OverlayerRect } from "foliate-js/overlayer.js";
 import type { Book } from "./bookshelf.types";
 import { getBookFile } from "../utils/book-file-store";
+import {
+  BOOK_FILE_ACCEPT,
+  SUPPORTED_BOOK_FORMATS_LABEL,
+  getBookExtension,
+  getBookMimeType,
+  stripBookExtension,
+} from "../utils/book-formats";
 import { canUseDictionary } from "../utils/dictionary-eligibility";
+import {
+  buildHighlightsExportFilename,
+  formatHighlightsMarkdown,
+  getHighlightFillColor,
+  normalizeHighlightColor,
+  type HighlightColorId,
+} from "../utils/highlights";
 import { isForwardedAppShortcut } from "../utils/shortcuts";
-import { useWebSearchEngine } from "../utils/web-search";
+import { copyTextToClipboard, useWebSearchEngine } from "../utils/web-search";
 import { BookshelfService, TranslationService } from "../../bindings/theia/internal/service";
 import type {
   FontFamily,
@@ -36,8 +51,13 @@ import {
 } from "./reader-context-menu.component";
 import { ReaderDictionaryModal } from "./reader-dictionary-modal.component";
 import {
+  ReaderHighlightPopover,
+  type HighlightPopoverState,
+} from "./reader-highlight-popover.component";
+import {
   ReaderShell,
   readerShellIconButtonClass,
+  type ReaderHighlightItem,
   type ReaderSidebarTab,
 } from "./reader-shell.component";
 import {
@@ -57,6 +77,32 @@ interface EpubSearchHit {
 interface EpubSearchGroup {
   label: string;
   hits: EpubSearchHit[];
+}
+
+interface PendingHighlightSelection {
+  cfi: string;
+  quote: string;
+  doc: Document;
+  anchorX: number;
+  anchorY: number;
+}
+
+function drawHighlightAnnotation(
+  rects: OverlayerRect[],
+  options: { color: string; hasNote: boolean; opacity: number; blendMode: string },
+): SVGGElement {
+  const svgNS = "http://www.w3.org/2000/svg";
+  const group = document.createElementNS(svgNS, "g");
+  const hl = Overlayer.highlight(rects, { color: options.color, padding: 1 });
+  hl.style.opacity = String(options.opacity);
+  hl.style.mixBlendMode = options.blendMode;
+  group.append(hl);
+  if (options.hasNote) {
+    const ul = Overlayer.underline(rects, { color: options.color, width: 2, padding: 1 });
+    ul.style.opacity = "0.85";
+    group.append(ul);
+  }
+  return group;
 }
 
 export type { FontFamily, LayoutFlow, ReaderTheme };
@@ -544,13 +590,20 @@ export function EpubReader({
     }
   }, [book?.id, isClearingTranslation, isTranslating, refreshBookTranslationCount]);
 
-  // Bookmarks
+  // Bookmarks & Highlights
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [highlights, setHighlights] = useState<ReaderHighlightItem[]>([]);
+  const highlightsRef = useRef<ReaderHighlightItem[]>([]);
+  highlightsRef.current = highlights;
+  const renderedHighlightCfisRef = useRef<Set<string>>(new Set());
+  const pendingSelectionRef = useRef<PendingHighlightSelection | null>(null);
+  const [highlightPopover, setHighlightPopover] = useState<HighlightPopoverState | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     if (!book?.id) {
       setBookmarks([]);
+      setHighlights([]);
       return;
     }
     BookshelfService.GetBookmarks(book.id)
@@ -562,10 +615,46 @@ export function EpubReader({
       .catch((err) => {
         console.warn("Could not load bookmarks:", err);
       });
+    BookshelfService.GetHighlights(book.id)
+      .then((list) => {
+        if (!cancelled) {
+          setHighlights(
+            (list ?? []).map((h) => ({
+              id: h.id,
+              cfi: h.cfi,
+              quote: h.quote,
+              note: h.note,
+              color: normalizeHighlightColor(h.color),
+              chapterTitle: h.chapterTitle,
+              createdAt: h.createdAt,
+            })),
+          );
+        }
+      })
+      .catch((err) => {
+        console.warn("Could not load highlights:", err);
+      });
     return () => {
       cancelled = true;
     };
   }, [book?.id]);
+
+  // Sync saved highlights onto active Foliate overlays whenever highlights or theme change
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !isBookLoaded) return;
+
+    const nextCfis = new Set(highlights.map((h) => h.cfi));
+    for (const prevCfi of renderedHighlightCfisRef.current) {
+      if (!nextCfis.has(prevCfi)) {
+        void view.deleteAnnotation({ value: prevCfi }).catch(() => {});
+      }
+    }
+    for (const hl of highlights) {
+      void view.addAnnotation({ value: hl.cfi, color: hl.color, note: hl.note }).catch(() => {});
+    }
+    renderedHighlightCfisRef.current = nextCfis;
+  }, [highlights, isBookLoaded, appearance.theme]);
 
   // Generate CSS to inject into foliate-js renderer
   const generateReaderStyles = useCallback(
@@ -676,32 +765,43 @@ export function EpubReader({
 
   // Apply appearance styles to the renderer whenever settings change
   useEffect(() => {
-    if (!viewRef.current || !viewRef.current.renderer) return;
+    const view = viewRef.current;
+    const renderer = view?.renderer;
+    if (!view || !renderer) return;
     try {
-      const renderer = viewRef.current.renderer;
-      const css = generateReaderStyles(
-        appearance.theme,
-        appearance.fontFamily,
-        appearance.fontSize,
-        appearance.lineHeight,
-        appearance.isJustified,
-        appearance.layoutFlow,
-      );
-      renderer.setStyles?.(css);
-      if (renderer.getAttribute("margin") !== "52px") {
-        renderer.setAttribute("margin", "52px");
-      }
-      if (renderer.getAttribute("gap") !== "8%") {
-        renderer.setAttribute("gap", "8%");
-      }
-      if (renderer.getAttribute("flow") !== appearance.layoutFlow) {
-        renderer.setAttribute("flow", appearance.layoutFlow);
+      if (view.isFixedLayout) {
+        if (renderer.getAttribute("zoom") !== "fit-page") {
+          renderer.setAttribute("zoom", "fit-page");
+        }
+      } else {
+        const css = generateReaderStyles(
+          appearance.theme,
+          appearance.fontFamily,
+          appearance.fontSize,
+          appearance.lineHeight,
+          appearance.isJustified,
+          appearance.layoutFlow,
+        );
+        renderer.setStyles?.(css);
+        if (renderer.getAttribute("margin") !== "52px") {
+          renderer.setAttribute("margin", "52px");
+        }
+        if (renderer.getAttribute("gap") !== "8%") {
+          renderer.setAttribute("gap", "8%");
+        }
+        if (renderer.getAttribute("flow") !== appearance.layoutFlow) {
+          renderer.setAttribute("flow", appearance.layoutFlow);
+        }
       }
     } catch (err) {
       console.warn("Could not apply styles to foliate renderer:", err);
     }
 
     const updateSpread = () => {
+      if (viewRef.current?.isFixedLayout) {
+        setIsTwoColumnSpread(false);
+        return;
+      }
       const cols = (viewRef.current?.renderer as { columnCount?: number } | undefined)?.columnCount;
       setIsTwoColumnSpread(appearance.layoutFlow === "paginated" && (cols ?? 0) >= 2);
     };
@@ -756,25 +856,90 @@ export function EpubReader({
         containerRef.current.replaceChildren(view);
         viewRef.current = view;
 
-        // Open book (foliate-js expects a File with a .name property, not a bare Blob)
+        // Open book (foliate-js expects a File with a .name extension so CBZ/FB2/MOBI detection works)
+        const fallbackExt = getBookExtension(bookRef.current?.resourceLink);
+        const fallbackFilename = `${bookRef.current?.id || "book"}${fallbackExt}`;
         const openTarget =
           source instanceof Blob && !(source instanceof File)
-            ? new File([source], `${bookRef.current?.id || "book"}.epub`, {
-                type: source.type || "application/epub+zip",
+            ? new File([source], fallbackFilename, {
+                type: source.type || getBookMimeType(fallbackFilename),
               })
             : source;
         await view.open(openTarget);
 
+        // Attach Foliate annotation listeners BEFORE view.init() so the first section renders highlights
+        renderedHighlightCfisRef.current = new Set();
+        setHighlightPopover(null);
+
+        view.addEventListener("draw-annotation", ((e: CustomEvent<{
+          draw: (fn: (rects: OverlayerRect[]) => SVGGElement) => void;
+          annotation: { value: string; color?: string; note?: string };
+        }>) => {
+          const detail = e.detail;
+          if (!detail?.draw || !detail?.annotation?.value) return;
+          const match = highlightsRef.current.find((h) => h.cfi === detail.annotation.value);
+          const colorId = match?.color ?? normalizeHighlightColor(detail.annotation.color);
+          const hasNote = Boolean((match?.note ?? detail.annotation.note ?? "").trim());
+          const theme = appearanceRef.current.theme;
+          const fill = getHighlightFillColor(colorId, theme);
+          const opacity = theme === "night" ? 0.28 : 0.34;
+          const blendMode = theme === "night" ? "normal" : "multiply";
+          detail.draw((rects) =>
+            drawHighlightAnnotation(rects, { color: fill, hasNote, opacity, blendMode }),
+          );
+        }) as EventListener);
+
+        view.addEventListener("create-overlay", (() => {
+          for (const hl of highlightsRef.current) {
+            void view
+              .addAnnotation({ value: hl.cfi, color: hl.color, note: hl.note })
+              .catch(() => {});
+          }
+          renderedHighlightCfisRef.current = new Set(highlightsRef.current.map((h) => h.cfi));
+        }) as EventListener);
+
+        view.addEventListener("show-annotation", ((e: CustomEvent<{
+          value?: string;
+          range?: Range;
+        }>) => {
+          const value = e.detail?.value;
+          const range = e.detail?.range;
+          if (!value) return;
+          const rangeDoc = range?.startContainer?.ownerDocument;
+          const sel = rangeDoc?.defaultView?.getSelection();
+          if (sel && !sel.isCollapsed) return;
+
+          const hl = highlightsRef.current.find((h) => h.cfi === value);
+          if (!hl) return;
+
+          const frameRect = rangeDoc?.defaultView?.frameElement?.getBoundingClientRect();
+          const rect = range?.getBoundingClientRect();
+          const x =
+            rect && frameRect
+              ? frameRect.left + rect.left + rect.width / 2
+              : window.innerWidth / 2;
+          const y =
+            rect && frameRect
+              ? frameRect.top + rect.bottom + 8
+              : window.innerHeight / 3;
+
+          setContextMenu(null);
+          setHighlightPopover({ highlight: hl, x, y, focusNote: false });
+        }) as EventListener);
+
         // Attach iframe load listener BEFORE view.init() so the first section is captured too
         view.addEventListener("load", ((e: CustomEvent<{ doc?: Document; index?: number }>) => {
           const doc = e.detail?.doc;
+          const sectionIndex = e.detail?.index;
           if (!doc) return;
           activeIframeDocsRef.current.add(doc);
 
           doc.addEventListener("contextmenu", (ev: MouseEvent) => {
             ev.preventDefault();
-            const selected = doc.defaultView?.getSelection()?.toString().trim() ?? "";
+            const sel = doc.defaultView?.getSelection();
+            const selected = sel?.toString().trim() ?? "";
             if (!selected) {
+              pendingSelectionRef.current = null;
               setContextMenu(null);
               return;
             }
@@ -784,11 +949,42 @@ export function EpubReader({
               hasSectionTranslationRef.current,
               view.book?.metadata?.language,
             );
+
+            let canHighlight = false;
+            pendingSelectionRef.current = null;
+            if (
+              translationModeRef.current === "original" &&
+              typeof sectionIndex === "number" &&
+              sel &&
+              sel.rangeCount > 0 &&
+              !sel.isCollapsed
+            ) {
+              try {
+                const range = sel.getRangeAt(0).cloneRange();
+                const cfi = view.getCFI(sectionIndex, range);
+                if (cfi) {
+                  const rangeRect = range.getBoundingClientRect();
+                  pendingSelectionRef.current = {
+                    cfi,
+                    quote: selected,
+                    doc,
+                    anchorX: (frameRect?.left ?? 0) + rangeRect.left + rangeRect.width / 2,
+                    anchorY: (frameRect?.top ?? 0) + rangeRect.bottom + 8,
+                  };
+                  canHighlight = true;
+                }
+              } catch {
+                pendingSelectionRef.current = null;
+              }
+            }
+
+            setHighlightPopover(null);
             setContextMenu({
               x: (frameRect?.left ?? 0) + ev.clientX,
               y: (frameRect?.top ?? 0) + ev.clientY,
               selectedText: selected,
               canDefine,
+              canHighlight,
             });
           });
 
@@ -818,20 +1014,24 @@ export function EpubReader({
           });
         }) as EventListener);
 
-        // Apply initial styles
-        const currentAppearance = appearanceRef.current;
-        const initialCss = generateReaderStyles(
-          currentAppearance.theme,
-          currentAppearance.fontFamily,
-          currentAppearance.fontSize,
-          currentAppearance.lineHeight,
-          currentAppearance.isJustified,
-          currentAppearance.layoutFlow,
-        );
-        view.renderer?.setStyles?.(initialCss);
-        view.renderer?.setAttribute("margin", "52px");
-        view.renderer?.setAttribute("gap", "8%");
-        view.renderer?.setAttribute("flow", currentAppearance.layoutFlow);
+        // Apply initial styles (fixed-layout books like CBZ use zoom instead of paginator flow/CSS)
+        if (view.isFixedLayout) {
+          view.renderer?.setAttribute("zoom", "fit-page");
+        } else {
+          const currentAppearance = appearanceRef.current;
+          const initialCss = generateReaderStyles(
+            currentAppearance.theme,
+            currentAppearance.fontFamily,
+            currentAppearance.fontSize,
+            currentAppearance.lineHeight,
+            currentAppearance.isJustified,
+            currentAppearance.layoutFlow,
+          );
+          view.renderer?.setStyles?.(initialCss);
+          view.renderer?.setAttribute("margin", "52px");
+          view.renderer?.setAttribute("gap", "8%");
+          view.renderer?.setAttribute("flow", currentAppearance.layoutFlow);
+        }
 
         // Initialize view location
         await view.init({ showTextStart: true });
@@ -839,11 +1039,12 @@ export function EpubReader({
         // Retrieve book metadata
         const metadata = view.book?.metadata;
         if (metadata?.title) {
-          const t =
+          const rawTitle =
             typeof metadata.title === "string"
               ? metadata.title
               : Object.values(metadata.title)[0];
-          if (t) setBookTitle(t);
+          const cleaned = rawTitle ? stripBookExtension(rawTitle) : "";
+          if (cleaned) setBookTitle(cleaned);
         }
         if (metadata?.author) {
           const a =
@@ -1239,6 +1440,134 @@ export function EpubReader({
     });
   };
 
+  // Highlight CRUD & Markdown export
+  const handleCreateHighlight = async (color: HighlightColorId, openNote = false) => {
+    const pending = pendingSelectionRef.current;
+    pendingSelectionRef.current = null;
+    if (!pending) return;
+
+    pending.doc.defaultView?.getSelection()?.removeAllRanges();
+    const chapterTitle = currentChapter || bookTitle;
+    const now = Date.now();
+
+    let savedItem: ReaderHighlightItem | null = null;
+    if (book?.id) {
+      try {
+        const res = await BookshelfService.AddHighlight({
+          id: "",
+          bookId: book.id,
+          cfi: pending.cfi,
+          quote: pending.quote,
+          note: "",
+          color,
+          chapterTitle,
+          createdAt: now,
+          updatedAt: now,
+        });
+        if (res) {
+          savedItem = {
+            id: res.id,
+            cfi: res.cfi,
+            quote: res.quote,
+            note: res.note,
+            color: normalizeHighlightColor(res.color),
+            chapterTitle: res.chapterTitle,
+            createdAt: res.createdAt,
+          };
+        }
+      } catch (err) {
+        console.warn("Could not save highlight:", err);
+        return;
+      }
+    } else {
+      const existing = highlightsRef.current.find((h) => h.cfi === pending.cfi);
+      savedItem = existing
+        ? { ...existing, color, quote: pending.quote, chapterTitle }
+        : {
+            id: `hl-${now}`,
+            cfi: pending.cfi,
+            quote: pending.quote,
+            note: "",
+            color,
+            chapterTitle,
+            createdAt: now,
+          };
+    }
+
+    if (!savedItem) return;
+    const item = savedItem;
+    setHighlights((prev) => {
+      const filtered = prev.filter((h) => h.id !== item.id && h.cfi !== item.cfi);
+      return [item, ...filtered];
+    });
+
+    if (openNote) {
+      setHighlightPopover({
+        highlight: item,
+        x: pending.anchorX,
+        y: pending.anchorY,
+        focusNote: true,
+      });
+    }
+  };
+
+  const handleUpdateHighlight = async (
+    target: ReaderHighlightItem,
+    color: HighlightColorId,
+    rawNote: string,
+  ) => {
+    const trimmedNote = rawNote.trim();
+    if (book?.id) {
+      try {
+        await BookshelfService.UpdateHighlight(target.id, color, trimmedNote);
+      } catch (err) {
+        console.warn("Could not update highlight:", err);
+        return;
+      }
+    }
+    const updated: ReaderHighlightItem = { ...target, color, note: trimmedNote };
+    setHighlights((prev) => prev.map((h) => (h.id === target.id ? updated : h)));
+    setHighlightPopover((prev) =>
+      prev && prev.highlight.id === target.id ? { ...prev, highlight: updated } : prev,
+    );
+  };
+
+  const handleDeleteHighlight = async (target: ReaderHighlightItem) => {
+    if (book?.id) {
+      try {
+        await BookshelfService.DeleteHighlight(target.id);
+      } catch (err) {
+        console.warn("Could not delete highlight:", err);
+        return;
+      }
+    }
+    void viewRef.current?.deleteAnnotation({ value: target.cfi }).catch(() => {});
+    setHighlights((prev) => prev.filter((h) => h.id !== target.id));
+    setHighlightPopover((prev) => (prev && prev.highlight.id === target.id ? null : prev));
+  };
+
+  const handleJumpToHighlight = (hl: ReaderHighlightItem) => {
+    if (!viewRef.current) return;
+    viewRef.current.goTo(hl.cfi).catch((err) => {
+      console.warn("Highlight navigation failed:", err);
+    });
+  };
+
+  const handleCopyHighlightsMarkdown = () => {
+    if (highlights.length === 0) return;
+    const md = formatHighlightsMarkdown(bookTitle, bookAuthor || undefined, highlights);
+    void copyTextToClipboard(md);
+  };
+
+  const handleExportHighlightsMarkdown = () => {
+    if (highlights.length === 0) return;
+    const md = formatHighlightsMarkdown(bookTitle, bookAuthor || undefined, highlights);
+    const filename = buildHighlightsExportFilename(bookTitle);
+    void BookshelfService.SaveHighlightsMarkdownFile(filename, md).catch((err) => {
+      console.warn("Could not export highlights markdown:", err);
+    });
+  };
+
   // Handle local file selection
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1516,6 +1845,13 @@ export function EpubReader({
       }}
       onDeleteBookmark={(bm) => void handleDeleteBookmark(bm)}
       onEditBookmarkNote={(bm, note) => void handleEditBookmarkNote(bm, note)}
+      highlightsEnabled
+      highlights={highlights}
+      onSelectHighlight={handleJumpToHighlight}
+      onUpdateHighlight={(hl, color, note) => void handleUpdateHighlight(hl, color, note)}
+      onDeleteHighlight={(hl) => void handleDeleteHighlight(hl)}
+      onCopyHighlightsMarkdown={handleCopyHighlightsMarkdown}
+      onExportHighlightsMarkdown={handleExportHighlightsMarkdown}
       detailsPanel={
         <div className={styles.DetailsList}>
           <p>
@@ -1560,7 +1896,7 @@ export function EpubReader({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".epub,application/epub+zip"
+            accept={BOOK_FILE_ACCEPT}
             style={{ display: "none" }}
             onChange={handleFileChange}
           />
@@ -1571,7 +1907,17 @@ export function EpubReader({
             searchEngine={webSearchEngine}
             onFind={(text) => openSearchSidebar(text)}
             onDefine={(text) => setDictionaryText(text)}
+            onHighlight={(color, openNote) => void handleCreateHighlight(color, openNote)}
             onClose={() => setContextMenu(null)}
+            extraDocuments={contextMenuExtraDocs}
+          />
+          <ReaderHighlightPopover
+            popover={highlightPopover}
+            theme={appearance.theme}
+            onChangeColor={(hl, color) => void handleUpdateHighlight(hl, color, hl.note ?? "")}
+            onSaveNote={(hl, note) => void handleUpdateHighlight(hl, hl.color, note)}
+            onDelete={(hl) => void handleDeleteHighlight(hl)}
+            onClose={() => setHighlightPopover(null)}
             extraDocuments={contextMenuExtraDocs}
           />
           <ReaderDictionaryModal
@@ -1587,14 +1933,14 @@ export function EpubReader({
         <div className={styles.LoadingSpinner}>
           <Loader2Icon size={36} className="theia-spin" />
           <span className={styles.LoadingLabel}>
-            Loading EPUB with foliate-js…
+            Loading book with foliate-js…
           </span>
         </div>
       )}
 
       {loadError && (
         <div className={styles.DropzoneCard}>
-          <div className={styles.DropzoneTitle}>Could not open EPUB</div>
+          <div className={styles.DropzoneTitle}>Could not open book</div>
           <p className={styles.DropzoneSubtitle}>{loadError}</p>
           <Button
             variant="primary"
@@ -1602,7 +1948,7 @@ export function EpubReader({
             onClick={() => fileInputRef.current?.click()}
           >
             <FileUpIcon size={16} />
-            <span>Choose Another EPUB File</span>
+            <span>Choose Another Book File</span>
           </Button>
         </div>
       )}
@@ -1621,10 +1967,10 @@ export function EpubReader({
             <div className={styles.DropzoneIconWrapper}>
               <FileUpIcon size={32} />
             </div>
-            <h2 className={styles.DropzoneTitle}>Open EPUB Book</h2>
+            <h2 className={styles.DropzoneTitle}>Open E-book or Comic</h2>
             <p className={styles.DropzoneSubtitle}>
-              Drag and drop any EPUB ebook file here, or choose a file from
-              your computer.
+              Drag and drop a supported file ({SUPPORTED_BOOK_FORMATS_LABEL}) here,
+              or choose a file from your computer.
             </p>
             <div className={styles.DropzoneActions}>
               <Button
@@ -1633,7 +1979,7 @@ export function EpubReader({
                 onClick={() => fileInputRef.current?.click()}
               >
                 <FileUpIcon size={16} />
-                <span>Choose EPUB File</span>
+                <span>Choose Book File</span>
               </Button>
             </div>
           </div>

@@ -17,6 +17,7 @@ import (
 	"theia/internal/utils"
 
 	"github.com/segmentio/ksuid"
+	"github.com/wailsapp/wails/v3/pkg/application"
 	_ "modernc.org/sqlite"
 )
 
@@ -77,6 +78,57 @@ type Bookmark struct {
 	Note         string `json:"note"`
 	Percentage   int    `json:"percentage"`
 	CreatedAt    int64  `json:"createdAt"`
+}
+
+// Highlight represents a saved EPUB text highlight and optional plain-text margin note.
+type Highlight struct {
+	ID           string `json:"id"`
+	BookID       string `json:"bookId"`
+	CFI          string `json:"cfi"`
+	Quote        string `json:"quote"`
+	Note         string `json:"note"`
+	Color        string `json:"color"`
+	ChapterTitle string `json:"chapterTitle"`
+	CreatedAt    int64  `json:"createdAt"`
+	UpdatedAt    int64  `json:"updatedAt"`
+}
+
+// StoredBookFile represents a managed local ebook file and its filename (preserving format extension).
+type StoredBookFile struct {
+	Filename string `json:"filename"`
+	Data     []byte `json:"data"`
+}
+
+var supportedBookFileExtensions = []string{
+	".fb2.zip",
+	".epub",
+	".cbz",
+	".mobi",
+	".azw3",
+	".azw",
+	".fb2",
+	".fbz",
+}
+
+// normalizeBookFileExtension returns a safe, supported lowercase ebook extension for the given filename or extension.
+func normalizeBookFileExtension(filenameOrExt string) string {
+	lower := strings.ToLower(strings.TrimSpace(filenameOrExt))
+	for _, ext := range supportedBookFileExtensions {
+		if strings.HasSuffix(lower, ext) {
+			return ext
+		}
+	}
+	return ".epub"
+}
+
+// normalizeHighlightColor ensures a highlight color is one of the supported Folio palette IDs.
+func normalizeHighlightColor(color string) string {
+	switch strings.ToLower(strings.TrimSpace(color)) {
+	case "amber", "sage", "rose", "sky", "lavender":
+		return strings.ToLower(strings.TrimSpace(color))
+	default:
+		return "amber"
+	}
 }
 
 // BookshelfService manages persistence of bookshelves and books in SQLite,
@@ -259,6 +311,20 @@ func (s *BookshelfService) initDB() error {
 		FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
 	);
 
+	CREATE TABLE IF NOT EXISTS highlights (
+		id TEXT PRIMARY KEY,
+		book_id TEXT NOT NULL,
+		cfi TEXT NOT NULL,
+		quote TEXT NOT NULL DEFAULT '',
+		note TEXT NOT NULL DEFAULT '',
+		color TEXT NOT NULL DEFAULT 'amber',
+		chapter_title TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL,
+		UNIQUE(book_id, cfi),
+		FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
+	);
+
 	CREATE TABLE IF NOT EXISTS reading_appearance (
 		book_id TEXT PRIMARY KEY,
 		theme TEXT NOT NULL,
@@ -289,6 +355,7 @@ func (s *BookshelfService) initDB() error {
 	CREATE INDEX IF NOT EXISTS idx_book_tags_book ON book_tags(book_id);
 	CREATE INDEX IF NOT EXISTS idx_book_tags_tag ON book_tags(tag_id);
 	CREATE INDEX IF NOT EXISTS idx_bookmarks_book_created ON bookmarks(book_id, created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_highlights_book_created ON highlights(book_id, created_at DESC);
 	CREATE INDEX IF NOT EXISTS idx_recently_read_opened_at ON recently_read(opened_at DESC);
 	`
 
@@ -1167,7 +1234,11 @@ func (s *BookshelfService) removeBookFileIfExists(bookID string) {
 		return
 	}
 	if s.booksDir != "" {
-		_ = os.Remove(filepath.Join(s.booksDir, cleanID+".epub"))
+		if matches, err := filepath.Glob(filepath.Join(s.booksDir, cleanID+".*")); err == nil {
+			for _, m := range matches {
+				_ = os.Remove(m)
+			}
+		}
 		_ = os.RemoveAll(filepath.Join(s.booksDir, cleanID))
 	}
 	if s.coversDir != "" {
@@ -1600,9 +1671,221 @@ func (s *BookshelfService) DeleteBookmark(bookmarkID string) error {
 	return nil
 }
 
+// GetHighlights returns all highlights for a book, ordered newest first.
+func (s *BookshelfService) GetHighlights(bookID string) ([]Highlight, error) {
+	if strings.TrimSpace(bookID) == "" {
+		return nil, errors.New("book id cannot be empty")
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	rows, err := s.db.Query(`
+		SELECT id, book_id, cfi, quote, note, color, chapter_title, created_at, updated_at
+		FROM highlights
+		WHERE book_id = ?
+		ORDER BY created_at DESC
+	`, bookID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query highlights for book %q: %w", bookID, err)
+	}
+	defer rows.Close()
+
+	highlights := []Highlight{}
+	for rows.Next() {
+		var h Highlight
+		if err := rows.Scan(&h.ID, &h.BookID, &h.CFI, &h.Quote, &h.Note, &h.Color, &h.ChapterTitle, &h.CreatedAt, &h.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan highlight: %w", err)
+		}
+		highlights = append(highlights, h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return highlights, nil
+}
+
+// AddHighlight saves or updates a highlight for a book in SQLite (upserting on book_id + cfi)
+// and returns the persisted record.
+func (s *BookshelfService) AddHighlight(h Highlight) (*Highlight, error) {
+	if strings.TrimSpace(h.BookID) == "" {
+		return nil, errors.New("book id cannot be empty")
+	}
+	if strings.TrimSpace(h.CFI) == "" {
+		return nil, errors.New("highlight cfi cannot be empty")
+	}
+
+	if h.ID == "" {
+		h.ID = ksuid.New().String()
+	}
+	h.Quote = strings.TrimSpace(h.Quote)
+	h.Note = strings.TrimSpace(h.Note)
+	h.ChapterTitle = strings.TrimSpace(h.ChapterTitle)
+	h.Color = normalizeHighlightColor(h.Color)
+
+	now := time.Now().UnixMilli()
+	if h.CreatedAt <= 0 {
+		h.CreatedAt = now
+	}
+	if h.UpdatedAt <= 0 {
+		h.UpdatedAt = now
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	_, err := s.db.Exec(`
+		INSERT INTO highlights (id, book_id, cfi, quote, note, color, chapter_title, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(book_id, cfi) DO UPDATE SET
+			quote = excluded.quote,
+			note = excluded.note,
+			color = excluded.color,
+			chapter_title = excluded.chapter_title,
+			updated_at = excluded.updated_at
+	`, h.ID, h.BookID, h.CFI, h.Quote, h.Note, h.Color, h.ChapterTitle, h.CreatedAt, h.UpdatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("failed to save highlight: %w", err)
+	}
+
+	var saved Highlight
+	err = s.db.QueryRow(`
+		SELECT id, book_id, cfi, quote, note, color, chapter_title, created_at, updated_at
+		FROM highlights
+		WHERE book_id = ? AND cfi = ?
+	`, h.BookID, h.CFI).Scan(
+		&saved.ID, &saved.BookID, &saved.CFI, &saved.Quote, &saved.Note,
+		&saved.Color, &saved.ChapterTitle, &saved.CreatedAt, &saved.UpdatedAt,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read saved highlight: %w", err)
+	}
+
+	return &saved, nil
+}
+
+// UpdateHighlight updates the color and/or plain-text margin note for a highlight.
+func (s *BookshelfService) UpdateHighlight(highlightID string, color string, note string) (*Highlight, error) {
+	if strings.TrimSpace(highlightID) == "" {
+		return nil, errors.New("highlight id cannot be empty")
+	}
+	normalizedColor := normalizeHighlightColor(color)
+	trimmedNote := strings.TrimSpace(note)
+	now := time.Now().UnixMilli()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	res, err := s.db.Exec(
+		"UPDATE highlights SET color = ?, note = ?, updated_at = ? WHERE id = ?",
+		normalizedColor, trimmedNote, now, highlightID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update highlight: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if rows == 0 {
+		return nil, fmt.Errorf("highlight with id %q not found", highlightID)
+	}
+
+	var updated Highlight
+	err = s.db.QueryRow(`
+		SELECT id, book_id, cfi, quote, note, color, chapter_title, created_at, updated_at
+		FROM highlights
+		WHERE id = ?
+	`, highlightID).Scan(
+		&updated.ID, &updated.BookID, &updated.CFI, &updated.Quote, &updated.Note,
+		&updated.Color, &updated.ChapterTitle, &updated.CreatedAt, &updated.UpdatedAt,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read updated highlight: %w", err)
+	}
+
+	return &updated, nil
+}
+
+// DeleteHighlight removes a highlight by its ID.
+func (s *BookshelfService) DeleteHighlight(highlightID string) error {
+	if strings.TrimSpace(highlightID) == "" {
+		return errors.New("highlight id cannot be empty")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	res, err := s.db.Exec("DELETE FROM highlights WHERE id = ?", highlightID)
+	if err != nil {
+		return fmt.Errorf("failed to delete highlight: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return fmt.Errorf("highlight with id %q not found", highlightID)
+	}
+
+	return nil
+}
+
+// SaveHighlightsMarkdownFile opens a native Save File dialog and writes exported
+// highlights Markdown to the chosen path. Returns an empty string if the user cancels.
+func (s *BookshelfService) SaveHighlightsMarkdownFile(defaultFilename string, content string) (string, error) {
+	app := application.Get()
+	if app == nil {
+		return "", errors.New("native save dialog is unavailable outside the desktop runtime")
+	}
+
+	filename := strings.TrimSpace(filepath.Base(defaultFilename))
+	if filename == "" || filename == "." || filename == string(filepath.Separator) {
+		filename = "highlights.md"
+	}
+	if !strings.HasSuffix(strings.ToLower(filename), ".md") {
+		filename += ".md"
+	}
+
+	dialog := app.Dialog.SaveFile().
+		SetFilename(filename).
+		AddFilter("Markdown Files", "*.md").
+		CanCreateDirectories(true)
+	if currentWin := app.Window.Current(); currentWin != nil {
+		dialog.AttachToWindow(currentWin)
+	}
+
+	targetPath, err := dialog.PromptForSingleSelection()
+	if err != nil {
+		return "", fmt.Errorf("failed to open save dialog: %w", err)
+	}
+	targetPath = strings.TrimSpace(targetPath)
+	if targetPath == "" {
+		return "", nil
+	}
+	if filepath.Ext(targetPath) == "" {
+		targetPath += ".md"
+	}
+
+	if err := os.WriteFile(targetPath, []byte(content), 0644); err != nil {
+		return "", fmt.Errorf("failed to write markdown export to %q: %w", targetPath, err)
+	}
+
+	slog.Default().With("component", "bookshelf").Info("exported highlights markdown", "path", targetPath)
+	return targetPath, nil
+}
+
 // SaveBookFile writes an EPUB file into the managed app-data books directory (~/.theia-reader/books/<id>.epub)
 // and updates the book's resource_link in SQLite. Returns the stored file path.
 func (s *BookshelfService) SaveBookFile(bookID string, data []byte) (string, error) {
+	return s.SaveBookFileWithName(bookID, ".epub", data)
+}
+
+// SaveBookFileWithName writes a local ebook file (EPUB, CBZ, MOBI, AZW/AZW3, FB2/FB2.ZIP/FBZ)
+// into the managed app-data books directory (~/.theia-reader/books/<id><ext>) and updates
+// the book's resource_link in SQLite. Returns the stored file path.
+func (s *BookshelfService) SaveBookFileWithName(bookID string, filename string, data []byte) (string, error) {
 	cleanID, err := validateBookIDForPath(bookID)
 	if err != nil {
 		return "", err
@@ -1610,6 +1893,7 @@ func (s *BookshelfService) SaveBookFile(bookID string, data []byte) (string, err
 	if len(data) == 0 {
 		return "", errors.New("book file data cannot be empty")
 	}
+	ext := normalizeBookFileExtension(filename)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1627,7 +1911,7 @@ func (s *BookshelfService) SaveBookFile(bookID string, data []byte) (string, err
 		return "", err
 	}
 
-	dstPath := filepath.Join(dir, cleanID+".epub")
+	dstPath := filepath.Join(dir, cleanID+ext)
 	tmpFile, err := os.CreateTemp(dir, cleanID+"-*.tmp")
 	if err != nil {
 		return "", fmt.Errorf("failed to create temp book file: %w", err)
@@ -1655,6 +1939,15 @@ func (s *BookshelfService) SaveBookFile(bookID string, data []byte) (string, err
 	}
 	tmpPath = ""
 
+	// Remove any stale managed book files for this book with a different extension
+	if matches, globErr := filepath.Glob(filepath.Join(dir, cleanID+".*")); globErr == nil {
+		for _, m := range matches {
+			if m != dstPath {
+				_ = os.Remove(m)
+			}
+		}
+	}
+
 	if _, err := s.db.Exec(
 		"UPDATE books SET resource_link = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
 		dstPath, cleanID,
@@ -1665,8 +1958,18 @@ func (s *BookshelfService) SaveBookFile(bookID string, data []byte) (string, err
 	return dstPath, nil
 }
 
-// GetBookFile reads the managed EPUB file bytes from the app-data books directory.
+// GetBookFile reads the managed book file bytes from the app-data books directory.
 func (s *BookshelfService) GetBookFile(bookID string) ([]byte, error) {
+	stored, err := s.GetBookFileWithName(bookID)
+	if err != nil {
+		return nil, err
+	}
+	return stored.Data, nil
+}
+
+// GetBookFileWithName reads a managed local book file along with its filename/extension
+// so foliate-js can detect non-EPUB formats like CBZ, FB2, FB2.ZIP, and MOBI/AZW3.
+func (s *BookshelfService) GetBookFileWithName(bookID string) (*StoredBookFile, error) {
 	cleanID, err := validateBookIDForPath(bookID)
 	if err != nil {
 		return nil, err
@@ -1674,18 +1977,42 @@ func (s *BookshelfService) GetBookFile(bookID string) ([]byte, error) {
 
 	s.mu.RLock()
 	booksDir := s.booksDir
+	var resourceLink string
+	_ = s.db.QueryRow("SELECT resource_link FROM books WHERE id = ?", cleanID).Scan(&resourceLink)
 	s.mu.RUnlock()
+
+	if trimmedLink := strings.TrimSpace(resourceLink); trimmedLink != "" {
+		if info, statErr := os.Stat(trimmedLink); statErr == nil && !info.IsDir() {
+			data, readErr := os.ReadFile(trimmedLink)
+			if readErr != nil {
+				return nil, fmt.Errorf("failed to read book file for %q: %w", cleanID, readErr)
+			}
+			return &StoredBookFile{
+				Filename: filepath.Base(trimmedLink),
+				Data:     data,
+			}, nil
+		}
+	}
 
 	if booksDir == "" {
 		return nil, fmt.Errorf("book file for %q not found: %w", cleanID, os.ErrNotExist)
 	}
 
-	filePath := filepath.Join(booksDir, cleanID+".epub")
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read book file for %q: %w", cleanID, err)
+	for _, ext := range supportedBookFileExtensions {
+		candidate := filepath.Join(booksDir, cleanID+ext)
+		if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+			data, readErr := os.ReadFile(candidate)
+			if readErr != nil {
+				return nil, fmt.Errorf("failed to read book file for %q: %w", cleanID, readErr)
+			}
+			return &StoredBookFile{
+				Filename: filepath.Base(candidate),
+				Data:     data,
+			}, nil
+		}
 	}
-	return data, nil
+
+	return nil, fmt.Errorf("failed to read book file for %q: %w", cleanID, os.ErrNotExist)
 }
 
 func (s *BookshelfService) defaultReadingAppearance() ReadingAppearance {

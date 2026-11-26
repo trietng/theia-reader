@@ -112,10 +112,10 @@ export function getShortcutGroups(isMac: boolean): ShortcutGroup[] {
     {
       title: "Library & Workspace Tabs",
       items: [
-        { id: "importEpub", label: "Import EPUB Book", keys: [mod, "O"] },
+        { id: "importEpub", label: "Import Book (EPUB, CBZ, MOBI, AZW3, FB2)", keys: [mod, "O"] },
         {
           id: "openStandaloneReader",
-          label: "Open Standalone EPUB Reader",
+          label: "Open Standalone Book Reader",
           keys: [mod, shift, "O"],
         },
         { id: "newShelf", label: "New Bookshelf", keys: [mod, shift, "N"] },

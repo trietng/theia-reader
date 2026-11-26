@@ -147,6 +147,21 @@ export interface DictionaryWordResult {
 }
 
 /**
+ * Highlight represents a saved EPUB text highlight and optional plain-text margin note.
+ */
+export interface Highlight {
+    "id": string;
+    "bookId": string;
+    "cfi": string;
+    "quote": string;
+    "note": string;
+    "color": string;
+    "chapterTitle": string;
+    "createdAt": number;
+    "updatedAt": number;
+}
+
+/**
  * ImportOnlineNovelRequest carries metadata and initial chapters when adding an online novel to a shelf.
  */
 export interface ImportOnlineNovelRequest {
@@ -415,6 +430,14 @@ export interface RefreshOnlineNovelCoverResult {
     "errorCode": string;
     "error": string;
     "hint": string;
+}
+
+/**
+ * StoredBookFile represents a managed local ebook file and its filename (preserving format extension).
+ */
+export interface StoredBookFile {
+    "filename": string;
+    "data": string | null;
 }
 
 /**

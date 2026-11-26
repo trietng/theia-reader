@@ -1,6 +1,7 @@
-import { BookOpenTextIcon, CopyIcon, GlobeIcon, SearchIcon } from "lucide-react";
+import { BookOpenTextIcon, CopyIcon, GlobeIcon, SearchIcon, StickyNoteIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { HIGHLIGHT_COLORS, type HighlightColorId } from "../utils/highlights";
 import {
   copyTextToClipboard,
   getWebSearchEngineOption,
@@ -17,6 +18,7 @@ export interface ReaderContextMenuState {
   y: number;
   selectedText: string;
   canDefine: boolean;
+  canHighlight?: boolean;
 }
 
 export interface ReaderContextMenuProps {
@@ -26,6 +28,8 @@ export interface ReaderContextMenuProps {
   searchEngine: WebSearchEngine;
   onFind: (text: string) => void;
   onDefine?: (text: string) => void;
+  onHighlight?: (color: HighlightColorId, openNote?: boolean) => void;
+  highlightDisabledReason?: string;
   onClose: () => void;
   extraDocuments?: Array<Document | null | undefined>;
 }
@@ -39,6 +43,8 @@ export function ReaderContextMenu({
   searchEngine,
   onFind,
   onDefine,
+  onHighlight,
+  highlightDisabledReason = "Switch to original text to highlight",
   onClose,
   extraDocuments = [],
 }: ReaderContextMenuProps) {
@@ -113,6 +119,7 @@ export function ReaderContextMenu({
   const themeClass = getReaderThemeClass(theme);
   const engineOpt = getWebSearchEngineOption(searchEngine);
   const selectedText = menu.selectedText;
+  const canHighlight = menu.canHighlight !== false;
 
   return createPortal(
     <div
@@ -123,6 +130,57 @@ export function ReaderContextMenu({
       style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
       onContextMenu={(e) => e.preventDefault()}
     >
+      {onHighlight && (
+        <>
+          <div className={styles.HighlightSwatchRow} role="group" aria-label="Highlight colors">
+            {HIGHLIGHT_COLORS.map((opt) => (
+              <Tooltip
+                key={opt.id}
+                side="top"
+                content={canHighlight ? `Highlight (${opt.label})` : highlightDisabledReason}
+              >
+                <button
+                  type="button"
+                  className={styles.HighlightSwatchBtn}
+                  style={{ backgroundColor: opt.swatch }}
+                  disabled={!canHighlight}
+                  aria-label={`Highlight ${opt.label}`}
+                  onClick={() => {
+                    if (!canHighlight) return;
+                    onClose();
+                    onHighlight(opt.id, false);
+                  }}
+                />
+              </Tooltip>
+            ))}
+          </div>
+
+          <Tooltip
+            side="right"
+            content={
+              canHighlight ? "Highlight passage and attach a margin note" : highlightDisabledReason
+            }
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.Item}
+              disabled={!canHighlight}
+              onClick={() => {
+                if (!canHighlight) return;
+                onClose();
+                onHighlight("amber", true);
+              }}
+            >
+              <StickyNoteIcon size={14} className={styles.ItemIcon} />
+              <span>Highlight & Add Note…</span>
+            </button>
+          </Tooltip>
+
+          <div className={styles.Separator} role="separator" />
+        </>
+      )}
+
       <button
         type="button"
         role="menuitem"

@@ -28,6 +28,7 @@ import {
   storeBookFile,
 } from "@/utils/book-file-store";
 import { logger } from "@/utils/logger";
+import { BOOK_FILE_ACCEPT, stripBookExtension } from "@/utils/book-formats";
 import { parseEpubMetadata } from "@/utils/parse-epub";
 import { useWebSearchEngine } from "@/utils/web-search";
 import { BookMarkedIcon, BookOpenIcon, CheckIcon, GlobeIcon, PlusIcon, Trash2Icon } from "lucide-react";
@@ -378,7 +379,7 @@ export function MainScreen() {
     const newTab: TabItem = {
       id: `tab-reader-${Date.now()}`,
       type: "reader",
-      title: file instanceof File ? file.name.replace(/\.epub$/i, "") : "EPUB Reader",
+      title: file instanceof File ? stripBookExtension(file.name) : "Book Reader",
       file,
     };
     setTabs((prev) => [...prev, newTab]);
@@ -995,7 +996,7 @@ export function MainScreen() {
                     onClick={() => handleOpenGeneralReader()}
                   >
                     <BookMarkedIcon size={14} />
-                    <span>Open EPUB Reader</span>
+                    <span>Open Book Reader</span>
                   </Button>
 
                   <Button
@@ -1263,11 +1264,11 @@ export function MainScreen() {
         onDarkModeChange={setIsDarkMode}
       />
 
-      {/* Hidden file input for importing EPUB files (accepts .epub only) */}
+      {/* Hidden file input for importing local books (EPUB, CBZ, MOBI, AZW3, FB2) */}
       <input
         ref={fileInputRef}
         type="file"
-        accept=".epub"
+        accept={BOOK_FILE_ACCEPT}
         style={{ display: "none" }}
         onChange={handleImportEpubFile}
       />

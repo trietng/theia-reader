@@ -1,4 +1,9 @@
 import { coverBgFromKey } from "../components/bookshelf.types";
+import {
+  detectBookFormatLabel,
+  getBookMimeType,
+  stripBookExtension,
+} from "./book-formats";
 
 export interface ParsedEpubMetadata {
   title: string;
@@ -26,7 +31,8 @@ function extractStringValue(value: unknown): string {
 }
 
 /**
- * Parses EPUB metadata (title, author, tags, cover) from an EPUB File or Blob.
+ * Parses e-book metadata (title, author, tags, cover) from any foliate-js supported file
+ * (EPUB, CBZ, MOBI, AZW/AZW3, FB2, FB2.ZIP/FBZ).
  * Falls back gracefully to the filename if metadata is missing or if parsing fails.
  */
 export async function parseEpubMetadata(
@@ -38,17 +44,18 @@ export async function parseEpubMetadata(
       ? file.name
       : fallbackFilename || "Untitled Book.epub";
 
-  const cleanFallbackTitle = fileName
-    .replace(/\.epub$/i, "")
-    .replace(/[_-]+/g, " ")
-    .trim() || "Untitled Book";
+  const formatTag = detectBookFormatLabel(fileName);
+  const cleanFallbackTitle =
+    stripBookExtension(fileName)
+      .replace(/[_-]+/g, " ")
+      .trim() || "Untitled Book";
 
-  // Ensure file has a name property as expected by foliate-js file type checkers
+  // Ensure file has a name property and MIME type expected by foliate-js file type checkers
   const fileObj =
     file instanceof File
       ? file
       : new File([file], fileName, {
-          type: file.type || "application/epub+zip",
+          type: file.type || getBookMimeType(fileName),
         });
 
   try {
@@ -56,9 +63,9 @@ export async function parseEpubMetadata(
     const book = await makeBook(fileObj);
     const meta = book?.metadata;
 
-    // Parse title
+    // Parse title (strip extension if parser fell back to raw filename, e.g. CBZ)
     let title = extractStringValue(meta?.title);
-    if (!title) {
+    if (!title || title.toLowerCase() === fileName.toLowerCase()) {
       title = cleanFallbackTitle;
     }
 
@@ -104,7 +111,7 @@ export async function parseEpubMetadata(
       }
     }
 
-    const tags = tagsSet.size > 0 ? Array.from(tagsSet) : ["EPUB"];
+    const tags = tagsSet.size > 0 ? Array.from(tagsSet) : [formatTag];
 
     // Try extracting cover blob
     let coverBlob: Blob | null = null;
@@ -112,7 +119,7 @@ export async function parseEpubMetadata(
       try {
         coverBlob = await book.getCover();
       } catch (coverErr) {
-        console.warn("Could not extract cover blob from EPUB:", coverErr);
+        console.warn("Could not extract cover blob from book:", coverErr);
       }
     }
 
@@ -133,11 +140,11 @@ export async function parseEpubMetadata(
       coverBg,
     };
   } catch (err) {
-    console.warn("Failed to parse EPUB metadata with foliate-js, falling back to defaults:", err);
+    console.warn("Failed to parse book metadata with foliate-js, falling back to defaults:", err);
     return {
       title: cleanFallbackTitle,
       author: "Unknown Author",
-      tags: ["EPUB"],
+      tags: [formatTag],
       coverBlob: null,
       coverBg: coverBgFromKey(cleanFallbackTitle),
     };

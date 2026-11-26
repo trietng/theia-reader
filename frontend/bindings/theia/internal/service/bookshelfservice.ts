@@ -31,6 +31,14 @@ export function AddBookmark(bm: $models.Bookmark): $CancellablePromise<$models.B
 }
 
 /**
+ * AddHighlight saves or updates a highlight for a book in SQLite (upserting on book_id + cfi)
+ * and returns the persisted record.
+ */
+export function AddHighlight(h: $models.Highlight): $CancellablePromise<$models.Highlight | null> {
+    return $Call.ByID(434097585, h);
+}
+
+/**
  * ClearRecentlyRead removes all entries from the recently_read table.
  */
 export function ClearRecentlyRead(): $CancellablePromise<void> {
@@ -73,6 +81,13 @@ export function DeleteBookshelf(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * DeleteHighlight removes a highlight by its ID.
+ */
+export function DeleteHighlight(highlightID: string): $CancellablePromise<void> {
+    return $Call.ByID(2966301721, highlightID);
+}
+
+/**
  * EnsureBooksDir ensures and returns the managed books directory (creating a temp dir for :memory: DBs).
  */
 export function EnsureBooksDir(): $CancellablePromise<string> {
@@ -102,10 +117,18 @@ export function GetBookCover(bookID: string): $CancellablePromise<string> {
 }
 
 /**
- * GetBookFile reads the managed EPUB file bytes from the app-data books directory.
+ * GetBookFile reads the managed book file bytes from the app-data books directory.
  */
 export function GetBookFile(bookID: string): $CancellablePromise<string | null> {
     return $Call.ByID(2372441471, bookID);
+}
+
+/**
+ * GetBookFileWithName reads a managed local book file along with its filename/extension
+ * so foliate-js can detect non-EPUB formats like CBZ, FB2, FB2.ZIP, and MOBI/AZW3.
+ */
+export function GetBookFileWithName(bookID: string): $CancellablePromise<$models.StoredBookFile | null> {
+    return $Call.ByID(3670074468, bookID);
 }
 
 /**
@@ -157,6 +180,13 @@ export function GetCoversDir(): $CancellablePromise<string> {
  */
 export function GetDBPath(): $CancellablePromise<string> {
     return $Call.ByID(206993789);
+}
+
+/**
+ * GetHighlights returns all highlights for a book, ordered newest first.
+ */
+export function GetHighlights(bookID: string): $CancellablePromise<$models.Highlight[] | null> {
+    return $Call.ByID(2724448269, bookID);
 }
 
 /**
@@ -240,6 +270,23 @@ export function SaveBookFile(bookID: string, data: string | null): $CancellableP
 }
 
 /**
+ * SaveBookFileWithName writes a local ebook file (EPUB, CBZ, MOBI, AZW/AZW3, FB2/FB2.ZIP/FBZ)
+ * into the managed app-data books directory (~/.theia-reader/books/<id><ext>) and updates
+ * the book's resource_link in SQLite. Returns the stored file path.
+ */
+export function SaveBookFileWithName(bookID: string, filename: string, data: string | null): $CancellablePromise<string> {
+    return $Call.ByID(4146670833, bookID, filename, data);
+}
+
+/**
+ * SaveHighlightsMarkdownFile opens a native Save File dialog and writes exported
+ * highlights Markdown to the chosen path. Returns an empty string if the user cancels.
+ */
+export function SaveHighlightsMarkdownFile(defaultFilename: string, content: string): $CancellablePromise<string> {
+    return $Call.ByID(676277027, defaultFilename, content);
+}
+
+/**
  * SetOnlineNovelRef links a bookshelf book ID to its upstream online plugin ID and novel path.
  */
 export function SetOnlineNovelRef(bookID: string, pluginID: string, novelPath: string, sourceURL: string): $CancellablePromise<void> {
@@ -280,4 +327,11 @@ export function UpdateBookResourceLink(bookID: string, resourceLink: string): $C
  */
 export function UpdateBookmarkNote(bookmarkID: string, note: string): $CancellablePromise<void> {
     return $Call.ByID(2730475069, bookmarkID, note);
+}
+
+/**
+ * UpdateHighlight updates the color and/or plain-text margin note for a highlight.
+ */
+export function UpdateHighlight(highlightID: string, color: string, note: string): $CancellablePromise<$models.Highlight | null> {
+    return $Call.ByID(707539235, highlightID, color, note);
 }

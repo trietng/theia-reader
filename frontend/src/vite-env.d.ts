@@ -14,6 +14,7 @@ declare module "foliate-js" {
     getSectionFractions(): number[];
     addAnnotation(annotation: any, remove?: boolean): Promise<any>;
     deleteAnnotation(annotation: any): Promise<any>;
+    getCFI(index: number, range?: Range): string;
     search(opts: {
       query: string;
       index?: number;
@@ -36,6 +37,7 @@ declare module "foliate-js" {
     >;
     clearSearch(): void;
     init(options?: { lastLocation?: any; showTextStart?: boolean }): Promise<void>;
+    isFixedLayout?: boolean;
     book?: {
       metadata?: {
         title?: string | Record<string, string>;
@@ -77,6 +79,32 @@ declare module "foliate-js" {
 
 declare module "foliate-js/view.js" {
   export * from "foliate-js";
+}
+
+declare module "foliate-js/overlayer.js" {
+  export interface OverlayerRect {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+    width: number;
+    height: number;
+  }
+
+  export class Overlayer {
+    static highlight(
+      rects: OverlayerRect[],
+      options?: { color?: string; padding?: number },
+    ): SVGGElement;
+    static underline(
+      rects: OverlayerRect[],
+      options?: { color?: string; width?: number; padding?: number; writingMode?: string },
+    ): SVGGElement;
+    static outline(
+      rects: OverlayerRect[],
+      options?: { color?: string; width?: number; padding?: number; radius?: number },
+    ): SVGGElement;
+  }
 }
 
 declare global {

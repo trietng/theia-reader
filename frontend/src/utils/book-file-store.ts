@@ -1,4 +1,5 @@
 import { BookshelfService } from "../../bindings/theia/internal/service";
+import { getBookMimeType } from "./book-formats";
 
 const memoryCache = new Map<string, File | Blob>();
 const coverUrlCache = new Map<string, string>();
@@ -67,7 +68,8 @@ export async function storeBookFile(
   try {
     const buffer = await file.arrayBuffer();
     const base64 = arrayBufferToBase64(buffer);
-    return await BookshelfService.SaveBookFile(bookId, base64);
+    const filename = file instanceof File && file.name ? file.name : `${bookId}.epub`;
+    return await BookshelfService.SaveBookFileWithName(bookId, filename, base64);
   } catch (err) {
     console.warn("Failed to persist book file to app data:", err);
     return undefined;
@@ -85,9 +87,10 @@ export async function getBookFile(
   if (cached) return cached;
 
   try {
-    const base64 = await BookshelfService.GetBookFile(bookId);
-    if (!base64) return undefined;
-    const file = base64ToFile(base64, `${bookId}.epub`);
+    const stored = await BookshelfService.GetBookFileWithName(bookId);
+    if (!stored || !stored.data) return undefined;
+    const filename = stored.filename || `${bookId}.epub`;
+    const file = base64ToFile(stored.data, filename, getBookMimeType(filename));
     memoryCache.set(bookId, file);
     return file;
   } catch (err) {

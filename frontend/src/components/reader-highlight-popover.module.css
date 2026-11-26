@@ -1,0 +1,148 @@
+.Popover {
+  position: fixed;
+  z-index: 125;
+  width: 300px;
+  background-color: var(--reader-surface-card);
+  color: var(--reader-text);
+  border: 1px solid var(--reader-chrome-border);
+  border-radius: 10px;
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.08),
+    0 12px 28px rgba(0, 0, 0, 0.18);
+  padding: 0.65rem 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  font-family: "Hanken Grotesk", sans-serif;
+  user-select: none;
+}
+
+.Header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.SwatchRow {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.SwatchBtn {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #1a1c1e;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.SwatchBtn:hover {
+  transform: scale(1.12);
+}
+
+.SwatchBtnActive {
+  border-color: var(--reader-text);
+  box-shadow: 0 0 0 1px var(--reader-surface-card);
+}
+
+.QuotePreview {
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--reader-muted);
+  border-left: 3px solid var(--reader-primary);
+  padding-left: 0.5rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  user-select: text;
+}
+
+.NoteTextarea {
+  width: 100%;
+  min-height: 64px;
+  max-height: 160px;
+  resize: vertical;
+  box-sizing: border-box;
+  padding: 0.45rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid var(--reader-chrome-border);
+  background-color: var(--reader-surface-low);
+  color: var(--reader-text);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  outline: none;
+}
+
+.NoteTextarea:focus {
+  border-color: var(--reader-primary);
+}
+
+.Footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.FooterLeft {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.IconBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--reader-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.IconBtn:hover {
+  background-color: rgba(134, 115, 109, 0.14);
+  color: var(--reader-text);
+}
+
+.IconBtnDanger:hover {
+  background-color: rgba(186, 26, 26, 0.12);
+  color: #ba1a1a;
+}
+
+.SaveBtn {
+  height: 28px;
+  padding: 0 0.75rem;
+  border-radius: 6px;
+  border: none;
+  background-color: var(--reader-primary);
+  color: var(--btn-primary-fg, #ffffff);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.12s ease;
+}
+
+.SaveBtn:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.SaveBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

@@ -506,6 +506,222 @@
   margin-top: 0.15rem;
 }
 
+.AnnotationsSubTabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  padding: 0.4rem 0.45rem;
+  border-bottom: 1px solid var(--reader-chrome-border);
+  background-color: var(--reader-surface-low);
+  flex-shrink: 0;
+}
+
+.AnnotationsSubTabBtn {
+  height: 26px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--reader-muted);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.74rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.AnnotationsSubTabBtn:hover {
+  color: var(--reader-text);
+}
+
+.AnnotationsSubTabBtnActive {
+  background-color: var(--reader-surface-card);
+  border-color: var(--reader-chrome-border);
+  color: var(--reader-primary);
+  font-weight: 600;
+}
+
+.HighlightsToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--reader-chrome-border);
+  background-color: var(--reader-chrome-bg);
+  flex-shrink: 0;
+}
+
+.HighlightFilterDots {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.HighlightFilterAllBtn {
+  height: 20px;
+  padding: 0 0.45rem;
+  border-radius: 9999px;
+  border: 1px solid var(--reader-chrome-border);
+  background: transparent;
+  color: var(--reader-muted);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.7rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.HighlightFilterAllBtnActive {
+  background-color: var(--reader-primary-container);
+  border-color: var(--reader-primary);
+  color: var(--reader-primary);
+  font-weight: 600;
+}
+
+.HighlightFilterDot {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.HighlightFilterDot:hover {
+  transform: scale(1.15);
+}
+
+.HighlightFilterDotActive {
+  border-color: var(--reader-text);
+  transform: scale(1.1);
+}
+
+.HighlightExportActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.HighlightExportActions .BookmarkActionBtn {
+  opacity: 0.8;
+}
+
+.HighlightExportActions .BookmarkActionBtn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.HighlightItem {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  cursor: pointer;
+  border: 1px solid var(--reader-chrome-border);
+  border-left: 3px solid var(--reader-primary);
+  margin-bottom: 0.4rem;
+  background-color: var(--reader-surface-card);
+  transition: border-color 0.15s ease;
+}
+
+.HighlightItem:hover {
+  border-top-color: var(--reader-primary);
+  border-right-color: var(--reader-primary);
+  border-bottom-color: var(--reader-primary);
+}
+
+.HighlightItem:hover .BookmarkActionBtn {
+  opacity: 1;
+}
+
+.HighlightQuote {
+  margin: 0;
+  font-family: "Literata", serif;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--reader-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.HighlightNote {
+  margin: 0.1rem 0 0;
+  padding: 0.35rem 0.5rem;
+  border-radius: 4px;
+  background-color: var(--reader-surface-low);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--reader-text);
+  opacity: 0.9;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.HighlightEditForm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.15rem;
+}
+
+.HighlightEditSwatches {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.HighlightNoteTextarea {
+  width: 100%;
+  min-height: 56px;
+  resize: vertical;
+  box-sizing: border-box;
+  padding: 0.35rem 0.45rem;
+  border-radius: 4px;
+  border: 1px solid var(--reader-primary);
+  background-color: var(--reader-surface-low);
+  color: var(--reader-text);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  outline: none;
+}
+
+.HighlightEditActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+.HighlightEditCancelBtn,
+.HighlightEditSaveBtn {
+  height: 24px;
+  padding: 0 0.6rem;
+  border-radius: 4px;
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.HighlightEditCancelBtn {
+  border: 1px solid var(--reader-chrome-border);
+  background: transparent;
+  color: var(--reader-muted);
+}
+
+.HighlightEditSaveBtn {
+  border: none;
+  background-color: var(--reader-primary);
+  color: var(--btn-primary-fg, #ffffff);
+}
+
 .BookmarkNoteInput {
   flex: 1;
   min-width: 0;

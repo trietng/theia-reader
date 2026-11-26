@@ -357,7 +357,7 @@ export function AppBar({
                     disabled={!onImportEpub}
                     onClick={() => onImportEpub?.()}
                   >
-                    <span className={styles.MenuItemText}>Import EPUB…</span>
+                    <span className={styles.MenuItemText}>Import Book…</span>
                     <span className={styles.MenuShortcut}>{hint("importEpub")}</span>
                   </Menu.Item>
 
@@ -366,7 +366,7 @@ export function AppBar({
                     disabled={!onOpenGeneralReader}
                     onClick={() => onOpenGeneralReader?.()}
                   >
-                    <span className={styles.MenuItemText}>Open Standalone EPUB Reader</span>
+                    <span className={styles.MenuItemText}>Open Standalone Reader</span>
                     <span className={styles.MenuShortcut}>{hint("openStandaloneReader")}</span>
                   </Menu.Item>
 

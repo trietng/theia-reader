@@ -181,7 +181,7 @@ export function BookshelfContent({
           </Tooltip>
 
           {onOpenReader && (
-            <Tooltip content="Open EPUB in reader">
+            <Tooltip content="Open book in reader">
               <Button variant="secondary" onClick={onOpenReader}>
                 <BookMarkedIcon size={14} />
                 <span>Open Reader</span>
