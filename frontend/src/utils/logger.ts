@@ -117,6 +117,7 @@ export function installGlobalErrorLogging() {
   globalHandlersInstalled = true;
 
   window.addEventListener("error", (event: ErrorEvent) => {
+    if (event.message?.startsWith("ResizeObserver loop")) return;
     const location = event.filename
       ? `${event.filename}:${event.lineno}:${event.colno}`
       : "unknown";
