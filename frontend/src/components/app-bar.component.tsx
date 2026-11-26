@@ -10,6 +10,10 @@ import {
   MinimizeIcon,
   MinusIcon,
   MoonIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
+  PanelTopCloseIcon,
+  PanelTopOpenIcon,
   SquareIcon,
   SunIcon,
   XIcon,
@@ -44,6 +48,8 @@ export interface AppBarProps {
   // Plan 2 — View menu & active reader controls
   isSidebarOpen?: boolean;
   onToggleSidebar?: () => void;
+  isTopChromeVisible?: boolean;
+  onToggleTopChrome?: () => void;
   onSelectBrowse?: () => void;
   activeReaderCommands?: ActiveReaderCommands | null;
 
@@ -86,6 +92,8 @@ export function AppBar({
   onCloseAllTabs,
   isSidebarOpen = true,
   onToggleSidebar,
+  isTopChromeVisible = true,
+  onToggleTopChrome,
   onSelectBrowse,
   activeReaderCommands = null,
   onOpenDictionary,
@@ -181,7 +189,7 @@ export function AppBar({
       if (e.key === "F11") {
         e.preventDefault();
         if (e.shiftKey && activeReaderCommands) {
-          activeReaderCommands.toggleZenMode();
+          activeReaderCommands.toggleFocusMode();
         } else if (!e.shiftKey) {
           toggleFullscreen();
         }
@@ -228,6 +236,9 @@ export function AppBar({
       } else if (key === "r" && e.shiftKey && onReloadLibrary) {
         e.preventDefault();
         onReloadLibrary();
+      } else if (key === "h" && e.shiftKey && onToggleTopChrome) {
+        e.preventDefault();
+        onToggleTopChrome();
       } else if ((e.key === "/" || e.key === "?") && !e.shiftKey && onOpenShortcuts) {
         e.preventDefault();
         onOpenShortcuts();
@@ -258,6 +269,7 @@ export function AppBar({
     onReloadLibrary,
     onSelectBrowse,
     onToggleSidebar,
+    onToggleTopChrome,
     toggleFullscreen,
   ]);
 
@@ -313,8 +325,14 @@ export function AppBar({
     }
   };
 
+  const showFloatingToolbar = isFullscreen || !isTopChromeVisible;
+
   return (
-    <div className={styles.AppBar}>
+    <>
+      <div
+        className={`${styles.AppBar} ${isTopChromeVisible ? "" : styles.AppBarHidden}`}
+        aria-hidden={!isTopChromeVisible}
+      >
       <div className={styles.Start}>
         <div className={styles.AppIcon}>
           <img
@@ -481,6 +499,23 @@ export function AppBar({
                     <span className={styles.MenuShortcut}>{hint("toggleSidebar")}</span>
                   </Menu.CheckboxItem>
 
+                  <Menu.CheckboxItem
+                    className={styles.MenuItem}
+                    checked={isTopChromeVisible}
+                    disabled={!onToggleTopChrome}
+                    onCheckedChange={() => onToggleTopChrome?.()}
+                  >
+                    <span className={styles.MenuItemLabel}>
+                      <span className={styles.MenuCheckSlot}>
+                        <Menu.CheckboxItemIndicator>
+                          <CheckIcon size={13} />
+                        </Menu.CheckboxItemIndicator>
+                      </span>
+                      <span className={styles.MenuItemText}>Show Top Bar & Tabs</span>
+                    </span>
+                    <span className={styles.MenuShortcut}>{hint("toggleTopChrome")}</span>
+                  </Menu.CheckboxItem>
+
                   <Menu.Item
                     className={styles.MenuItem}
                     disabled={!onSelectBrowse}
@@ -530,9 +565,9 @@ export function AppBar({
 
                   <Menu.CheckboxItem
                     className={styles.MenuItem}
-                    checked={Boolean(activeReaderCommands?.isZenMode)}
+                    checked={Boolean(activeReaderCommands?.isFocusMode)}
                     disabled={!activeReaderCommands}
-                    onCheckedChange={() => activeReaderCommands?.toggleZenMode()}
+                    onCheckedChange={() => activeReaderCommands?.toggleFocusMode()}
                   >
                     <span className={styles.MenuItemLabel}>
                       <span className={styles.MenuCheckSlot}>
@@ -540,9 +575,9 @@ export function AppBar({
                           <CheckIcon size={13} />
                         </Menu.CheckboxItemIndicator>
                       </span>
-                      <span className={styles.MenuItemText}>Zen Reading Mode</span>
+                      <span className={styles.MenuItemText}>Focus Mode</span>
                     </span>
-                    <span className={styles.MenuShortcut}>{hint("zenMode")}</span>
+                    <span className={styles.MenuShortcut}>{hint("focusMode")}</span>
                   </Menu.CheckboxItem>
 
                   <Menu.Item
@@ -750,7 +785,11 @@ export function AppBar({
         </Menubar>
       </div>
 
-      <div className={styles.Center} onDoubleClick={toggleMaximise} role="none" />
+      <div
+        className={styles.Center}
+        onDoubleClick={isFullscreen ? undefined : toggleMaximise}
+        role="none"
+      />
 
       <div className={styles.End}>
         <div className={styles.Actions}>
@@ -802,6 +841,19 @@ export function AppBar({
           </button>
         </Tooltip>
 
+        {onToggleTopChrome && (
+          <Tooltip content={`Hide App Bar & Tabs (${hint("toggleTopChrome")})`} sideOffset={4}>
+            <button
+              type="button"
+              className={styles.WindowBtn}
+              onClick={onToggleTopChrome}
+              aria-label="Hide App Bar and Tabs"
+            >
+              <PanelTopCloseIcon size={14} />
+            </button>
+          </Tooltip>
+        )}
+
         <Tooltip content={isFullscreen ? "Exit fullscreen" : "Fullscreen"} sideOffset={4}>
           <button
             type="button"
@@ -813,27 +865,31 @@ export function AppBar({
           </button>
         </Tooltip>
 
-        <Tooltip content="Minimise" sideOffset={4}>
-          <button
-            type="button"
-            className={styles.WindowBtn}
-            onClick={minimiseWindow}
-            aria-label="Minimise"
-          >
-            <MinusIcon size={14} />
-          </button>
-        </Tooltip>
+        {!isFullscreen && (
+          <>
+            <Tooltip content="Minimise" sideOffset={4}>
+              <button
+                type="button"
+                className={styles.WindowBtn}
+                onClick={minimiseWindow}
+                aria-label="Minimise"
+              >
+                <MinusIcon size={14} />
+              </button>
+            </Tooltip>
 
-        <Tooltip content={isMaximized ? "Restore" : "Maximise"} sideOffset={4}>
-          <button
-            type="button"
-            className={styles.WindowBtn}
-            onClick={toggleMaximise}
-            aria-label={isMaximized ? "Restore" : "Maximise"}
-          >
-            {isMaximized ? <Minimize2Icon size={14} /> : <SquareIcon size={14} />}
-          </button>
-        </Tooltip>
+            <Tooltip content={isMaximized ? "Restore" : "Maximise"} sideOffset={4}>
+              <button
+                type="button"
+                className={styles.WindowBtn}
+                onClick={toggleMaximise}
+                aria-label={isMaximized ? "Restore" : "Maximise"}
+              >
+                {isMaximized ? <Minimize2Icon size={14} /> : <SquareIcon size={14} />}
+              </button>
+            </Tooltip>
+          </>
+        )}
 
         <Tooltip content="Close" sideOffset={4}>
           <button
@@ -847,5 +903,70 @@ export function AppBar({
         </Tooltip>
       </div>
     </div>
+
+    {showFloatingToolbar && (
+      <div
+        className={styles.FloatingToolbar}
+        role="toolbar"
+        aria-label="Window chrome controls"
+      >
+        {onToggleSidebar && (
+          <Tooltip
+            content={`${isSidebarOpen ? "Hide sidebar" : "Show sidebar"} (${hint("toggleSidebar")})`}
+            sideOffset={6}
+          >
+            <button
+              type="button"
+              className={styles.FloatingToolbarBtn}
+              onClick={onToggleSidebar}
+              aria-label={isSidebarOpen ? "Hide sidebar" : "Show sidebar"}
+            >
+              {isSidebarOpen ? (
+                <PanelLeftCloseIcon size={14} />
+              ) : (
+                <PanelLeftOpenIcon size={14} />
+              )}
+            </button>
+          </Tooltip>
+        )}
+
+        {onToggleTopChrome && (
+          <Tooltip
+            content={`${
+              isTopChromeVisible ? "Hide App Bar & Tabs" : "Show App Bar & Tabs"
+            } (${hint("toggleTopChrome")})`}
+            sideOffset={6}
+          >
+            <button
+              type="button"
+              className={styles.FloatingToolbarBtn}
+              onClick={onToggleTopChrome}
+              aria-label={isTopChromeVisible ? "Hide App Bar and Tabs" : "Show App Bar and Tabs"}
+            >
+              {isTopChromeVisible ? (
+                <PanelTopCloseIcon size={14} />
+              ) : (
+                <PanelTopOpenIcon size={14} />
+              )}
+            </button>
+          </Tooltip>
+        )}
+
+        <Tooltip
+          content={`${isFullscreen ? "Exit fullscreen" : "Fullscreen"} (${hint("fullscreen")})`}
+          sideOffset={6}
+        >
+          <button
+            type="button"
+            className={styles.FloatingToolbarBtn}
+            onClick={toggleFullscreen}
+            aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+          >
+            {isFullscreen ? <MinimizeIcon size={14} /> : <MaximizeIcon size={14} />}
+          </button>
+        </Tooltip>
+      </div>
+    )}
+    </>
   );
 }

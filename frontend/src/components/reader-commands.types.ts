@@ -1,6 +1,6 @@
 export interface ActiveReaderCommands {
-  isZenMode: boolean;
-  toggleZenMode: () => void;
+  isFocusMode: boolean;
+  toggleFocusMode: () => void;
   toggleContentsSidebar: () => void;
   openFind: () => void;
   increaseFontSize: () => void;

@@ -3,6 +3,7 @@ import { System } from "@wailsio/runtime";
 export type ShortcutId =
   | "settings"
   | "fullscreen"
+  | "toggleTopChrome"
   | "shortcuts"
   | "dictionary"
   | "importEpub"
@@ -15,8 +16,8 @@ export type ShortcutId =
   | "exit"
   | "find"
   | "bookmark"
-  | "zenMode"
-  | "exitZenMode"
+  | "focusMode"
+  | "exitFocusMode"
   | "fontIncrease"
   | "fontDecrease"
   | "fontReset"
@@ -52,6 +53,8 @@ export function getShortcutHint(id: ShortcutId, isMac: boolean): string {
       return `${mod},`;
     case "fullscreen":
       return "F11";
+    case "toggleTopChrome":
+      return `${shiftMod}H`;
     case "shortcuts":
       return `${mod}/`;
     case "dictionary":
@@ -76,9 +79,9 @@ export function getShortcutHint(id: ShortcutId, isMac: boolean): string {
       return `${mod}F`;
     case "bookmark":
       return `${mod}D`;
-    case "zenMode":
+    case "focusMode":
       return `${shift}F11`;
-    case "exitZenMode":
+    case "exitFocusMode":
       return "Esc";
     case "fontIncrease":
       return `${mod}+`;
@@ -101,6 +104,7 @@ export function getShortcutGroups(isMac: boolean): ShortcutGroup[] {
       items: [
         { id: "settings", label: "Open Settings", keys: [mod, ","] },
         { id: "fullscreen", label: "Toggle Fullscreen", keys: ["F11"] },
+        { id: "toggleTopChrome", label: "Toggle App Bar & Tabs", keys: [mod, shift, "H"] },
         { id: "shortcuts", label: "Keyboard Shortcuts", keys: [mod, "/"] },
         { id: "dictionary", label: "Dictionary Lookup", keys: [mod, shift, "D"] },
       ],
@@ -126,8 +130,8 @@ export function getShortcutGroups(isMac: boolean): ShortcutGroup[] {
       items: [
         { id: "find", label: "Find in Book / Chapter", keys: [mod, "F"] },
         { id: "bookmark", label: "Bookmark Current Page (EPUB)", keys: [mod, "D"] },
-        { id: "zenMode", label: "Toggle Zen Reading Mode", keys: [shift, "F11"] },
-        { id: "exitZenMode", label: "Exit Zen Mode", keys: ["Esc"] },
+        { id: "focusMode", label: "Toggle Focus Mode", keys: [shift, "F11"] },
+        { id: "exitFocusMode", label: "Exit Focus Mode", keys: ["Esc"] },
         { id: "fontIncrease", label: "Increase Font Size", keys: [mod, "+"] },
         { id: "fontDecrease", label: "Decrease Font Size", keys: [mod, "-"] },
         { id: "fontReset", label: "Reset Font Size", keys: [mod, "0"] },
@@ -160,6 +164,7 @@ export function isForwardedAppShortcut(e: KeyboardEvent): boolean {
   if (key === "b") return true; // Ctrl+B and Ctrl+Shift+B
   if (key === "d") return true; // Ctrl+D (Bookmark) and Ctrl+Shift+D (Dictionary)
   if (key === "r" && e.shiftKey) return true;
+  if (key === "h" && e.shiftKey) return true;
   if ((e.key === "/" || e.key === "?") && !e.shiftKey) return true;
   if (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "0") return true;
 

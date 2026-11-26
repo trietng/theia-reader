@@ -77,6 +77,7 @@ export function MainScreen() {
 
   // Sidebar visibility & app theme / settings
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isTopChromeVisible, setIsTopChromeVisible] = useState(true);
   const [isDarkMode, setIsDarkMode] = useState<boolean>(false);
   const [isThemeLoaded, setIsThemeLoaded] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -202,10 +203,37 @@ export function MainScreen() {
   const activeShelfId = activeTab?.type === "shelf" ? activeTab.shelfId : shelves[0]?.id;
   const activeShelf = shelves.find((s) => s.id === activeShelfId) ?? shelves[0] ?? null;
 
+  // Hide app side menu when entering reader Focus Mode and restore on exit
+  const isReaderFocusMode = Boolean(activeReaderCommands?.isFocusMode);
+  const isSidebarOpenRef = useRef(isSidebarOpen);
+  isSidebarOpenRef.current = isSidebarOpen;
+  const sidebarBeforeFocusRef = useRef<boolean | null>(null);
+  const prevFocusModeRef = useRef(false);
+
+  useEffect(() => {
+    const wasFocused = prevFocusModeRef.current;
+    prevFocusModeRef.current = isReaderFocusMode;
+    if (isReaderFocusMode && !wasFocused) {
+      sidebarBeforeFocusRef.current = isSidebarOpenRef.current;
+      setIsSidebarOpen(false);
+    } else if (!isReaderFocusMode && wasFocused) {
+      if (sidebarBeforeFocusRef.current !== null) {
+        setIsSidebarOpen(sidebarBeforeFocusRef.current);
+        sidebarBeforeFocusRef.current = null;
+      }
+    }
+  }, [isReaderFocusMode]);
+
   // Toggle sidebar
   const handleToggleSidebar = () => {
+    sidebarBeforeFocusRef.current = null;
     setIsSidebarOpen((prev) => !prev);
   };
+
+  // Toggle AppBar & TabBar visibility together
+  const handleToggleTopChrome = useCallback(() => {
+    setIsTopChromeVisible((prev) => !prev);
+  }, []);
 
   // Open / focus a bookshelf tab
   const handleSelectShelf = (shelfId: string) => {
@@ -833,6 +861,8 @@ export function MainScreen() {
         onCloseAllTabs={handleCloseAllTabs}
         isSidebarOpen={isSidebarOpen}
         onToggleSidebar={handleToggleSidebar}
+        isTopChromeVisible={isTopChromeVisible}
+        onToggleTopChrome={handleToggleTopChrome}
         onSelectBrowse={handleSelectBrowse}
         activeReaderCommands={activeReaderCommands}
         onOpenDictionary={() => setIsDictionaryOpen(true)}
@@ -861,14 +891,16 @@ export function MainScreen() {
 
         {/* ── Right Content Container with Tabs Atop ── */}
         <div className={styles.ContentWrapper}>
-          <TabBar
-            isSidebarOpen={isSidebarOpen}
-            onToggleSidebar={handleToggleSidebar}
-            tabs={tabs}
-            activeTabId={activeTabId}
-            onSelectTab={(tabId) => setActiveTabId(tabId)}
-            onCloseTab={handleCloseTab}
-          />
+          {isTopChromeVisible && (
+            <TabBar
+              isSidebarOpen={isSidebarOpen}
+              onToggleSidebar={handleToggleSidebar}
+              tabs={tabs}
+              activeTabId={activeTabId}
+              onSelectTab={(tabId) => setActiveTabId(tabId)}
+              onCloseTab={handleCloseTab}
+            />
+          )}
 
           {/* Active Tab View */}
           {activeTab ? (

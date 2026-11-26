@@ -114,7 +114,7 @@
   pointer-events: none;
 }
 
-.ExitZenButton {
+.ExitFocusButton {
   position: absolute;
   top: 12px;
   right: 14px;
@@ -137,8 +137,8 @@
   transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
 }
 
-.ExitZenButton:hover,
-.ExitZenButton:focus-visible {
+.ExitFocusButton:hover,
+.ExitFocusButton:focus-visible {
   opacity: 1;
   color: var(--reader-primary);
   border-color: var(--reader-primary);

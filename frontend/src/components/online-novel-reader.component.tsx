@@ -135,7 +135,7 @@ export function OnlineNovelReader({
   appearanceRef.current = appearance;
   const webSearchEngine = useWebSearchEngine(translationRefreshKey);
   const [sidebarToggleSeq, setSidebarToggleSeq] = useState(0);
-  const [isZenMode, setIsZenMode] = useState(false);
+  const [isFocusMode, setIsFocusMode] = useState(false);
   const onRegisterReaderCommandsRef = useRef(onRegisterReaderCommands);
   onRegisterReaderCommandsRef.current = onRegisterReaderCommands;
   const openFindBarRef = useRef<(initialQuery?: string) => void>(() => {});
@@ -388,8 +388,8 @@ export function OnlineNovelReader({
 
   useEffect(() => {
     onRegisterReaderCommandsRef.current?.({
-      isZenMode,
-      toggleZenMode: () => setIsZenMode((v) => !v),
+      isFocusMode,
+      toggleFocusMode: () => setIsFocusMode((v) => !v),
       toggleContentsSidebar: () => setSidebarToggleSeq((s) => s + 1),
       openFind: () => openFindBarRef.current(),
       increaseFontSize: () => {
@@ -405,7 +405,7 @@ export function OnlineNovelReader({
         setAppearance({ ...cur, fontSize: DEFAULT_READING_APPEARANCE.fontSize });
       },
     });
-  }, [isZenMode, setAppearance]);
+  }, [isFocusMode, setAppearance]);
 
   useEffect(() => {
     return () => {
@@ -1179,8 +1179,8 @@ export function OnlineNovelReader({
       lockedLayoutFlow="scrolled"
       sidebarWidth={320}
       sidebarToggleSeq={sidebarToggleSeq}
-      zenMode={isZenMode}
-      onZenModeChange={setIsZenMode}
+      focusMode={isFocusMode}
+      onFocusModeChange={setIsFocusMode}
       selectableStage
       headerExtraActions={
         <>

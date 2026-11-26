@@ -200,7 +200,7 @@ export function EpubReader({
     seq: number;
   } | null>(null);
   const [sidebarToggleSeq, setSidebarToggleSeq] = useState(0);
-  const [isZenMode, setIsZenMode] = useState(false);
+  const [isFocusMode, setIsFocusMode] = useState(false);
   const onRegisterReaderCommandsRef = useRef(onRegisterReaderCommands);
   onRegisterReaderCommandsRef.current = onRegisterReaderCommands;
   const toggleBookmarkRef = useRef<() => void>(() => {});
@@ -1125,8 +1125,8 @@ export function EpubReader({
 
   useEffect(() => {
     onRegisterReaderCommandsRef.current?.({
-      isZenMode,
-      toggleZenMode: () => setIsZenMode((v) => !v),
+      isFocusMode,
+      toggleFocusMode: () => setIsFocusMode((v) => !v),
       toggleContentsSidebar: () => setSidebarToggleSeq((s) => s + 1),
       openFind: () => openSearchSidebarRef.current(),
       increaseFontSize: () => {
@@ -1144,7 +1144,7 @@ export function EpubReader({
       isBookmarked: isCurrentPageBookmarked,
       toggleBookmark: () => toggleBookmarkRef.current(),
     });
-  }, [isZenMode, isCurrentPageBookmarked, setAppearance]);
+  }, [isFocusMode, isCurrentPageBookmarked, setAppearance]);
 
   // Add / toggle bookmark at current CFI
   const handleToggleBookmark = async () => {
@@ -1325,8 +1325,8 @@ export function EpubReader({
       sidebarWidth={310}
       sidebarOpenRequest={sidebarOpenRequest}
       sidebarToggleSeq={sidebarToggleSeq}
-      zenMode={isZenMode}
-      onZenModeChange={setIsZenMode}
+      focusMode={isFocusMode}
+      onFocusModeChange={setIsFocusMode}
       isBookmarked={isCurrentPageBookmarked}
       bookmarkDisabled={!isBookLoaded || !currentCfi}
       bookmarkTitle={isCurrentPageBookmarked ? "Remove Page Bookmark" : "Bookmark Current Page"}

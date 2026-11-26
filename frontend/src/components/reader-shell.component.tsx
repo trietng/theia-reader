@@ -8,9 +8,8 @@ import {
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  Maximize2Icon,
+  FocusIcon,
   MenuIcon,
-  Minimize2Icon,
   PencilIcon,
   Trash2Icon,
   TypeIcon,
@@ -70,8 +69,8 @@ export interface ReaderShellProps {
   searchPanel?: ReactNode;
   sidebarOpenRequest?: { tab: ReaderSidebarTab; seq: number } | null;
   sidebarToggleSeq?: number;
-  zenMode?: boolean;
-  onZenModeChange?: (zen: boolean) => void;
+  focusMode?: boolean;
+  onFocusModeChange?: (focused: boolean) => void;
   bookmarks?: ReaderBookmarkItem[];
   bookmarksEmptyText?: string;
   bookmarkPercentSuffix?: string;
@@ -118,8 +117,8 @@ export function ReaderShell({
   searchPanel,
   sidebarOpenRequest,
   sidebarToggleSeq,
-  zenMode,
-  onZenModeChange,
+  focusMode,
+  onFocusModeChange,
   bookmarks = [],
   bookmarksEmptyText = "No bookmarks yet.",
   bookmarkPercentSuffix = "%",
@@ -151,54 +150,54 @@ export function ReaderShell({
   const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
   const [editingBookmarkId, setEditingBookmarkId] = useState<string | null>(null);
   const [editingBookmarkNote, setEditingBookmarkNote] = useState("");
-  const [internalZenMode, setInternalZenMode] = useState(false);
-  const isZenMode = zenMode !== undefined ? zenMode : internalZenMode;
+  const [internalFocusMode, setInternalFocusMode] = useState(false);
+  const isFocusMode = focusMode !== undefined ? focusMode : internalFocusMode;
   const bookmarksEnabled = Boolean(onToggleBookmark);
 
-  const setIsZenMode = (next: boolean | ((prev: boolean) => boolean)) => {
-    const resolved = typeof next === "function" ? next(isZenMode) : next;
-    if (onZenModeChange) {
-      onZenModeChange(resolved);
+  const setIsFocusMode = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === "function" ? next(isFocusMode) : next;
+    if (onFocusModeChange) {
+      onFocusModeChange(resolved);
     } else {
-      setInternalZenMode(resolved);
+      setInternalFocusMode(resolved);
     }
   };
 
   useEffect(() => {
     if (!sidebarOpenRequest || sidebarOpenRequest.seq <= 0) return;
-    if (onZenModeChange) {
-      onZenModeChange(false);
+    if (onFocusModeChange) {
+      onFocusModeChange(false);
     } else {
-      setInternalZenMode(false);
+      setInternalFocusMode(false);
     }
     setIsSidebarOpen(true);
     setSidebarTab(sidebarOpenRequest.tab);
-  }, [sidebarOpenRequest, onZenModeChange]);
+  }, [sidebarOpenRequest, onFocusModeChange]);
 
   useEffect(() => {
     if (!sidebarToggleSeq || sidebarToggleSeq <= 0) return;
-    if (onZenModeChange) {
-      onZenModeChange(false);
+    if (onFocusModeChange) {
+      onFocusModeChange(false);
     } else {
-      setInternalZenMode(false);
+      setInternalFocusMode(false);
     }
     setIsSidebarOpen((prev) => !prev);
-  }, [sidebarToggleSeq, onZenModeChange]);
+  }, [sidebarToggleSeq, onFocusModeChange]);
 
   useEffect(() => {
-    if (!isZenMode) return;
+    if (!isFocusMode) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {
-        if (onZenModeChange) {
-          onZenModeChange(false);
+        if (onFocusModeChange) {
+          onFocusModeChange(false);
         } else {
-          setInternalZenMode(false);
+          setInternalFocusMode(false);
         }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isZenMode, onZenModeChange]);
+  }, [isFocusMode, onFocusModeChange]);
 
   const themeClass = getReaderThemeClass(appearance.theme);
 
@@ -207,23 +206,23 @@ export function ReaderShell({
       className={`${styles.ReaderRoot} ${selectableStage ? styles.Selectable : ""} ${themeClass}`}
       style={{ "--reader-sidebar-width": `${sidebarWidth}px` } as CSSProperties}
     >
-      {/* ── Floating Exit Fullscreen Button (Zen Mode) ── */}
-      {isZenMode && (
-        <Tooltip content="Exit Zen Fullscreen (Esc)">
+      {/* ── Floating Exit Focus Mode Button ── */}
+      {isFocusMode && (
+        <Tooltip content="Exit Focus Mode (Esc)">
           <button
             type="button"
-            className={styles.ExitZenButton}
-            onClick={() => setIsZenMode(false)}
-            aria-label="Exit Zen Fullscreen"
+            className={styles.ExitFocusButton}
+            onClick={() => setIsFocusMode(false)}
+            aria-label="Exit Focus Mode"
           >
-            <Minimize2Icon size={15} />
-            <span>Exit Fullscreen</span>
+            <XIcon size={15} />
+            <span>Exit Focus Mode</span>
           </button>
         </Tooltip>
       )}
 
       {/* ── Top Header Bar ── */}
-      <header className={`${styles.Header} ${isZenMode ? styles.HeaderHidden : ""}`}>
+      <header className={`${styles.Header} ${isFocusMode ? styles.HeaderHidden : ""}`}>
         <div className={styles.HeaderLeft}>
           {onBack && (
             <Tooltip content="Return to Bookshelf">
@@ -319,14 +318,14 @@ export function ReaderShell({
             </Tooltip>
           )}
 
-          <Tooltip content={isZenMode ? "Exit Zen Mode" : "Zen Fullscreen"}>
+          <Tooltip content={isFocusMode ? "Exit Focus Mode" : "Focus Mode"}>
             <button
               type="button"
-              className={styles.IconButton}
-              onClick={() => setIsZenMode((v) => !v)}
-              aria-label="Toggle zen mode"
+              className={`${styles.IconButton} ${isFocusMode ? styles.IconButtonActive : ""}`}
+              onClick={() => setIsFocusMode((v) => !v)}
+              aria-label="Toggle focus mode"
             >
-              {isZenMode ? <Minimize2Icon size={18} /> : <Maximize2Icon size={18} />}
+              <FocusIcon size={18} />
             </button>
           </Tooltip>
         </div>
@@ -336,7 +335,7 @@ export function ReaderShell({
       <div className={styles.ReaderBody}>
         <aside
           className={`${styles.Sidebar} ${
-            !isSidebarOpen || isZenMode ? styles.SidebarClosed : ""
+            !isSidebarOpen || isFocusMode ? styles.SidebarClosed : ""
           }`}
         >
           <div className={styles.SidebarHeader}>
@@ -520,7 +519,7 @@ export function ReaderShell({
       </div>
 
       {/* ── Footer Scrubber ── */}
-      <footer className={`${styles.Footer} ${isZenMode ? styles.FooterHidden : ""}`}>
+      <footer className={`${styles.Footer} ${isFocusMode ? styles.FooterHidden : ""}`}>
         <div className={styles.FooterNavGroup}>
           <Tooltip content={prevTitle} side="top">
             <button
