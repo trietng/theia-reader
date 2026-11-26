@@ -1,3 +1,4 @@
+import { Events } from "@wailsio/runtime";
 import { useCallback, useEffect, useState } from "react";
 import {
   TranslationService,
@@ -41,6 +42,23 @@ export function useTranslationStatus(refreshKey = 0) {
   useEffect(() => {
     void recheck();
   }, [recheck, refreshKey]);
+
+  useEffect(() => {
+    let unsub: (() => void) | undefined;
+    try {
+      unsub = Events.On("translation:model-state", (ev) => {
+        const raw = Array.isArray(ev?.data) ? ev.data[0] : ev?.data;
+        if (!raw || typeof raw !== "object") return;
+        const loaded = Boolean((raw as { loaded?: boolean }).loaded);
+        setStatus((prev) => (prev ? { ...prev, modelLoaded: loaded } : prev));
+      });
+    } catch {
+      // ignore outside Wails runtime
+    }
+    return () => {
+      unsub?.();
+    };
+  }, []);
 
   return { status, languages, isChecking, recheck };
 }

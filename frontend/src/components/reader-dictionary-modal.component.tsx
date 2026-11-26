@@ -1,5 +1,11 @@
 import { Browser } from "@wailsio/runtime";
-import { AlertCircleIcon, ExternalLinkIcon, GlobeIcon, LoaderCircleIcon } from "lucide-react";
+import {
+  AlertCircleIcon,
+  ExternalLinkIcon,
+  GlobeIcon,
+  LoaderCircleIcon,
+  SearchIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   DictionaryService,
@@ -14,6 +20,8 @@ import styles from "./reader-dictionary-modal.module.css";
 
 export interface ReaderDictionaryModalProps {
   text: string | null;
+  open?: boolean;
+  allowManualSearch?: boolean;
   theme: ReaderTheme;
   searchEngine: WebSearchEngine;
   onClose: () => void;
@@ -21,19 +29,41 @@ export interface ReaderDictionaryModalProps {
 
 export function ReaderDictionaryModal({
   text,
+  open: controlledOpen,
+  allowManualSearch = false,
   theme,
   searchEngine,
   onClose,
 }: ReaderDictionaryModalProps) {
-  const open = Boolean(text && text.trim());
+  const open = controlledOpen !== undefined ? controlledOpen : Boolean(text && text.trim());
+  const [inputValue, setInputValue] = useState("");
+  const [manualQuery, setManualQuery] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [result, setResult] = useState<DictionaryLookupResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reqSeqRef = useRef(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const query = text?.trim() ?? "";
-    if (!query) {
+    if (!open) {
+      setInputValue("");
+      setManualQuery("");
+      return;
+    }
+    const initial = text?.trim() ?? "";
+    if (allowManualSearch) {
+      setInputValue(initial);
+      setManualQuery(initial);
+      window.requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+      });
+    }
+  }, [open, text, allowManualSearch]);
+
+  const effectiveQuery = allowManualSearch ? manualQuery.trim() : (text?.trim() ?? "");
+
+  useEffect(() => {
+    if (!open || !effectiveQuery) {
       reqSeqRef.current += 1;
       setIsLoading(false);
       setResult(null);
@@ -46,7 +76,7 @@ export function ReaderDictionaryModal({
     setResult(null);
     setError(null);
 
-    DictionaryService.LookupEnglishText(query)
+    DictionaryService.LookupEnglishText(effectiveQuery)
       .then((res) => {
         if (reqSeqRef.current !== seq) return;
         setResult(res);
@@ -60,7 +90,7 @@ export function ReaderDictionaryModal({
           setIsLoading(false);
         }
       });
-  }, [text]);
+  }, [open, effectiveQuery]);
 
   const themeClass = getReaderThemeClass(theme);
 
@@ -71,6 +101,13 @@ export function ReaderDictionaryModal({
     } catch {
       window.open(url, "_blank", "noopener,noreferrer");
     }
+  };
+
+  const handleManualSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = inputValue.trim();
+    if (!trimmed) return;
+    setManualQuery(trimmed);
   };
 
   return (
@@ -91,11 +128,38 @@ export function ReaderDictionaryModal({
       }
     >
       <div className={styles.Body}>
-        {text && (
-          <div className={styles.SelectionQuote}>&ldquo;{text.trim()}&rdquo;</div>
+        {allowManualSearch ? (
+          <form className={styles.SearchForm} onSubmit={handleManualSubmit}>
+            <div className={styles.SearchInputWrap}>
+              <SearchIcon size={14} className={styles.SearchIcon} />
+              <input
+                ref={searchInputRef}
+                type="search"
+                className={styles.SearchInput}
+                placeholder="Enter an English word or phrase…"
+                aria-label="Dictionary search query"
+                value={inputValue}
+                onChange={(e) => setInputValue(e.target.value)}
+              />
+            </div>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              disabled={!inputValue.trim() || isLoading}
+            >
+              Look Up
+            </Button>
+          </form>
+        ) : (
+          text && <div className={styles.SelectionQuote}>&ldquo;{text.trim()}&rdquo;</div>
         )}
 
-        {isLoading ? (
+        {allowManualSearch && !effectiveQuery ? (
+          <div className={styles.EmptyState}>
+            Type an English word or phrase above to look up definitions on Wiktionary.
+          </div>
+        ) : isLoading ? (
           <div className={styles.LoadingState}>
             <LoaderCircleIcon size={18} className="theia-spin" />
             <span>Looking up words on Wiktionary…</span>

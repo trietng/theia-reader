@@ -1,7 +1,11 @@
-import { Events, Window } from "@wailsio/runtime";
+import { Menubar } from "@base-ui/react";
 import { Menu } from "@base-ui/react/menu";
 import { Tooltip } from "@base-ui/react/tooltip";
+import { Dialogs, Events, Window } from "@wailsio/runtime";
 import {
+  CheckIcon,
+  ChevronRightIcon,
+  CpuIcon,
   MaximizeIcon,
   Minimize2Icon,
   MinimizeIcon,
@@ -11,26 +15,94 @@ import {
   SunIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import styles from "./app-bar.module.css";
+import { useCallback, useEffect, useState } from "react";
 import { ConfigService } from "../../bindings/theia/internal/service";
-import { Menubar } from "@base-ui/react";
+import { detectIsMac, getShortcutHint } from "../utils/shortcuts";
+import styles from "./app-bar.module.css";
+import type { Book } from "./bookshelf.types";
+import type { ActiveReaderCommands } from "./reader-commands.types";
+import type { SettingsTab } from "./settings-dialog.component";
 
 export interface AppBarProps {
   isDarkMode?: boolean;
   onDarkModeChange?: (dark: boolean) => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (tab?: SettingsTab) => void;
+
+  // Plan 1 — File menu
+  onImportEpub?: () => void;
+  onOpenGeneralReader?: () => void;
+  onNewShelf?: () => void;
+  recentBooks?: Book[];
+  onOpenBook?: (book: Book) => void;
+  onClearRecentBooks?: () => void;
+  hasActiveTab?: boolean;
+  tabCount?: number;
+  onCloseActiveTab?: () => void;
+  onCloseOtherTabs?: () => void;
+  onCloseAllTabs?: () => void;
+
+  // Plan 2 — View menu & active reader controls
+  isSidebarOpen?: boolean;
+  onToggleSidebar?: () => void;
+  onSelectBrowse?: () => void;
+  activeReaderCommands?: ActiveReaderCommands | null;
+
+  // Plan 3 — Tools menu
+  onOpenDictionary?: () => void;
+  isTranslationModelLoaded?: boolean;
+  onUnloadTranslationModel?: () => void;
+  onToolsMenuOpen?: () => void;
+  onReloadLibrary?: () => void;
+
+  // Plan 4 — Help menu
+  onOpenShortcuts?: () => void;
+  onOpenAbout?: () => void;
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.tagName === "INPUT" ||
+    target.tagName === "TEXTAREA" ||
+    target.tagName === "SELECT" ||
+    target.isContentEditable
+  );
 }
 
 export function AppBar({
   isDarkMode: controlledDarkMode,
   onDarkModeChange,
   onOpenSettings,
+  onImportEpub,
+  onOpenGeneralReader,
+  onNewShelf,
+  recentBooks = [],
+  onOpenBook,
+  onClearRecentBooks,
+  hasActiveTab = false,
+  tabCount = 0,
+  onCloseActiveTab,
+  onCloseOtherTabs,
+  onCloseAllTabs,
+  isSidebarOpen = true,
+  onToggleSidebar,
+  onSelectBrowse,
+  activeReaderCommands = null,
+  onOpenDictionary,
+  isTranslationModelLoaded = false,
+  onUnloadTranslationModel,
+  onToolsMenuOpen,
+  onReloadLibrary,
+  onOpenShortcuts,
+  onOpenAbout,
 }: AppBarProps = {}) {
   const [isMaximized, setMaximized] = useState(false);
   const [isFullscreen, setFullscreen] = useState(false);
   const [internalDarkMode, setInternalDarkMode] = useState<boolean>();
   const isDarkMode = controlledDarkMode !== undefined ? controlledDarkMode : internalDarkMode;
+
+  const isMac = detectIsMac();
+  const hint = (id: Parameters<typeof getShortcutHint>[0]) => getShortcutHint(id, isMac);
 
   // Apply and persist dark mode when managed internally
   useEffect(() => {
@@ -48,12 +120,23 @@ export function AppBar({
     });
   }, [controlledDarkMode, internalDarkMode]);
 
+  const toggleFullscreen = useCallback(() => {
+    Window.ToggleFullscreen().catch(() => {
+      // Browser fallback for development preview
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    });
+  }, []);
+
   // Window state sync (Maximise, Fullscreen)
   useEffect(() => {
     if (controlledDarkMode === undefined) {
-      ConfigService.GetConfigData().then((configData) =>
-        setInternalDarkMode(configData.darkMode),
-      );
+      ConfigService.GetConfigData()
+        .then((configData) => setInternalDarkMode(configData.darkMode))
+        .catch(() => {});
     }
 
     const syncState = () => {
@@ -67,9 +150,7 @@ export function AppBar({
       Events.On("common:WindowMaximise", () => setMaximized(true)),
       Events.On("common:WindowUnMaximise", () => setMaximized(false)),
       Events.On("common:WindowRestore", () => setMaximized(false)),
-      Events.On("common:WindowToggleMaximise", () =>
-        setMaximized((prev) => !prev)
-      ),
+      Events.On("common:WindowToggleMaximise", () => setMaximized((prev) => !prev)),
       Events.On("common:WindowFullscreen", () => setFullscreen(true)),
       Events.On("common:WindowUnFullscreen", () => setFullscreen(false)),
       Events.On("common:WindowDidResize", syncState),
@@ -86,23 +167,96 @@ export function AppBar({
     };
     document.addEventListener("fullscreenchange", onFullscreenChange);
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "F11") {
-        e.preventDefault();
-        toggleFullscreen();
-      } else if ((e.ctrlKey || e.metaKey) && e.key === ",") {
-        e.preventDefault();
-        onOpenSettings?.();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-
     return () => {
       listeners.forEach((unsub) => unsub());
       document.removeEventListener("fullscreenchange", onFullscreenChange);
-      window.removeEventListener("keydown", onKeyDown);
     };
-  }, [onOpenSettings]);
+  }, [controlledDarkMode]);
+
+  // Global keyboard shortcuts matching menubar items
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+
+      if (e.key === "F11") {
+        e.preventDefault();
+        if (e.shiftKey && activeReaderCommands) {
+          activeReaderCommands.toggleZenMode();
+        } else if (!e.shiftKey) {
+          toggleFullscreen();
+        }
+        return;
+      }
+
+      const modPressed = e.ctrlKey || e.metaKey;
+      if (!modPressed || e.altKey) return;
+
+      const key = e.key.toLowerCase();
+
+      if (key === "," && !e.shiftKey) {
+        e.preventDefault();
+        onOpenSettings?.("general");
+        return;
+      }
+
+      if (isEditableTarget(e.target)) return;
+
+      if (key === "o" && !e.shiftKey && onImportEpub) {
+        e.preventDefault();
+        onImportEpub();
+      } else if (key === "o" && e.shiftKey && onOpenGeneralReader) {
+        e.preventDefault();
+        onOpenGeneralReader();
+      } else if (key === "n" && e.shiftKey && onNewShelf) {
+        e.preventDefault();
+        onNewShelf();
+      } else if (key === "w" && !e.shiftKey && hasActiveTab && onCloseActiveTab) {
+        e.preventDefault();
+        onCloseActiveTab();
+      } else if (key === "b" && !e.shiftKey && onToggleSidebar) {
+        e.preventDefault();
+        onToggleSidebar();
+      } else if (key === "b" && e.shiftKey && onSelectBrowse) {
+        e.preventDefault();
+        onSelectBrowse();
+      } else if (key === "d" && e.shiftKey && onOpenDictionary) {
+        e.preventDefault();
+        onOpenDictionary();
+      } else if (key === "r" && e.shiftKey && onReloadLibrary) {
+        e.preventDefault();
+        onReloadLibrary();
+      } else if ((e.key === "/" || e.key === "?") && !e.shiftKey && onOpenShortcuts) {
+        e.preventDefault();
+        onOpenShortcuts();
+      } else if (activeReaderCommands && (e.key === "=" || e.key === "+")) {
+        e.preventDefault();
+        activeReaderCommands.increaseFontSize();
+      } else if (activeReaderCommands && e.key === "-") {
+        e.preventDefault();
+        activeReaderCommands.decreaseFontSize();
+      } else if (activeReaderCommands && e.key === "0") {
+        e.preventDefault();
+        activeReaderCommands.resetFontSize();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    activeReaderCommands,
+    hasActiveTab,
+    onCloseActiveTab,
+    onImportEpub,
+    onNewShelf,
+    onOpenDictionary,
+    onOpenGeneralReader,
+    onOpenSettings,
+    onOpenShortcuts,
+    onReloadLibrary,
+    onSelectBrowse,
+    onToggleSidebar,
+    toggleFullscreen,
+  ]);
 
   const closeWindow = () => Window.Close();
   const minimiseWindow = () => Window.Minimise();
@@ -114,17 +268,6 @@ export function AppBar({
     }
   };
 
-  const toggleFullscreen = () => {
-    Window.ToggleFullscreen().catch(() => {
-      // Browser fallback for development preview
-      if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen().catch(() => {});
-      } else {
-        document.exitFullscreen().catch(() => {});
-      }
-    });
-  };
-
   const toggleTheme = () => {
     const next = !isDarkMode;
     if (onDarkModeChange) {
@@ -134,31 +277,91 @@ export function AppBar({
     }
   };
 
+  const handleOpenAbout = async () => {
+    if (onOpenAbout) {
+      onOpenAbout();
+      return;
+    }
+    let version = "0.1.0";
+    try {
+      const cfg = await ConfigService.GetConfigData();
+      if (cfg?.version) {
+        version = cfg.version;
+      }
+    } catch {
+      // fall back to default version
+    }
+
+    const message = [
+      `Theia Reader v${version}`,
+      "Local-first EPUB and webnovel desktop reader.",
+      "",
+      "Built with Wails v3, Foliate.js, SQLite, llama.cpp (yzma), and @lnreader/cli.",
+      "License: GPLv3",
+    ].join("\n");
+
+    try {
+      await Dialogs.Info({
+        Title: "About Theia Reader",
+        Message: message,
+      });
+    } catch {
+      window.alert(message);
+    }
+  };
+
   return (
     <div className={styles.AppBar}>
       <div className={styles.Start}>
         <div className={styles.AppIcon}>
           <img
-            src="/theia.svg" 
-            alt="app icon" 
-            width={24} 
-            height={24} 
-            loading="lazy" 
-            decoding="async" 
+            src="/theia.svg"
+            alt="app icon"
+            width={24}
+            height={24}
+            loading="lazy"
+            decoding="async"
           />
         </div>
+
         <Menubar className={styles.MenuBar}>
+          {/* ── File Menu ── */}
           <Menu.Root>
             <Menu.Trigger className={styles.MenuTrigger}>File</Menu.Trigger>
             <Menu.Portal>
-              <Menu.Positioner className={styles.MenuPositioner} sideOffset={4}>
+              <Menu.Positioner className={styles.MenuPositioner} sideOffset={4} align="start">
                 <Menu.Popup className={styles.MenuPopup}>
-                  <Menu.Item className={styles.MenuItem} onClick={() => onOpenSettings?.()}>
-                    Settings
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    disabled={!onImportEpub}
+                    onClick={() => onImportEpub?.()}
+                  >
+                    <span className={styles.MenuItemText}>Import EPUB…</span>
+                    <span className={styles.MenuShortcut}>{hint("importEpub")}</span>
                   </Menu.Item>
-                  {/* <Menu.SubmenuRoot>
+
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    disabled={!onOpenGeneralReader}
+                    onClick={() => onOpenGeneralReader?.()}
+                  >
+                    <span className={styles.MenuItemText}>Open Standalone EPUB Reader</span>
+                    <span className={styles.MenuShortcut}>{hint("openStandaloneReader")}</span>
+                  </Menu.Item>
+
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    disabled={!onNewShelf}
+                    onClick={() => onNewShelf?.()}
+                  >
+                    <span className={styles.MenuItemText}>New Bookshelf…</span>
+                    <span className={styles.MenuShortcut}>{hint("newShelf")}</span>
+                  </Menu.Item>
+
+                  <Menu.SubmenuRoot>
                     <Menu.SubmenuTrigger className={styles.MenuItem}>
-                      Settings
+                      <span className={styles.MenuItemText}>Recently Read</span>
+                      <ChevronRightIcon size={13} className={styles.MenuSubmenuChevron} />
                     </Menu.SubmenuTrigger>
                     <Menu.Portal>
                       <Menu.Positioner
@@ -167,21 +370,354 @@ export function AppBar({
                         alignOffset={-4}
                       >
                         <Menu.Popup className={styles.MenuPopup}>
-                          <Menu.Item className={styles.MenuItem} onClick={() => {}}>
-                            Online Sources
+                          {recentBooks.length > 0 ? (
+                            <>
+                              {recentBooks.map((book) => (
+                                <Menu.Item
+                                  key={book.id}
+                                  className={styles.MenuItem}
+                                  onClick={() => onOpenBook?.(book)}
+                                  title={`${book.title} — ${book.author}`}
+                                >
+                                  <span className={styles.MenuItemText}>{book.title}</span>
+                                  <span className={styles.MenuShortcut}>{book.progress}%</span>
+                                </Menu.Item>
+                              ))}
+                              {onClearRecentBooks && (
+                                <>
+                                  <Menu.Separator className={styles.MenuSeparator} />
+                                  <Menu.Item
+                                    className={styles.MenuItem}
+                                    onClick={() => onClearRecentBooks()}
+                                  >
+                                    <span className={styles.MenuItemText}>Clear Recently Read</span>
+                                  </Menu.Item>
+                                </>
+                              )}
+                            </>
+                          ) : (
+                            <div className={styles.MenuEmptyState}>No recent books</div>
+                          )}
+                        </Menu.Popup>
+                      </Menu.Positioner>
+                    </Menu.Portal>
+                  </Menu.SubmenuRoot>
+
+                  <Menu.Separator className={styles.MenuSeparator} />
+
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    disabled={!hasActiveTab || !onCloseActiveTab}
+                    onClick={() => onCloseActiveTab?.()}
+                  >
+                    <span className={styles.MenuItemText}>Close Active Tab</span>
+                    <span className={styles.MenuShortcut}>{hint("closeTab")}</span>
+                  </Menu.Item>
+
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    disabled={!hasActiveTab || tabCount <= 1 || !onCloseOtherTabs}
+                    onClick={() => onCloseOtherTabs?.()}
+                  >
+                    <span className={styles.MenuItemText}>Close Other Tabs</span>
+                  </Menu.Item>
+
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    disabled={tabCount === 0 || !onCloseAllTabs}
+                    onClick={() => onCloseAllTabs?.()}
+                  >
+                    <span className={styles.MenuItemText}>Close All Tabs</span>
+                  </Menu.Item>
+
+                  <Menu.Separator className={styles.MenuSeparator} />
+
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    onClick={() => onOpenSettings?.("general")}
+                  >
+                    <span className={styles.MenuItemText}>Settings…</span>
+                    <span className={styles.MenuShortcut}>{hint("settings")}</span>
+                  </Menu.Item>
+
+                  <Menu.Separator className={styles.MenuSeparator} />
+
+                  <Menu.Item className={styles.MenuItem} onClick={closeWindow}>
+                    <span className={styles.MenuItemText}>Exit</span>
+                    <span className={styles.MenuShortcut}>{hint("exit")}</span>
+                  </Menu.Item>
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+
+          {/* ── View Menu ── */}
+          <Menu.Root>
+            <Menu.Trigger className={styles.MenuTrigger}>View</Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner className={styles.MenuPositioner} sideOffset={4} align="start">
+                <Menu.Popup className={styles.MenuPopup}>
+                  <Menu.CheckboxItem
+                    className={styles.MenuItem}
+                    checked={isSidebarOpen}
+                    disabled={!onToggleSidebar}
+                    onCheckedChange={() => onToggleSidebar?.()}
+                  >
+                    <span className={styles.MenuItemLabel}>
+                      <span className={styles.MenuCheckSlot}>
+                        <Menu.CheckboxItemIndicator>
+                          <CheckIcon size={13} />
+                        </Menu.CheckboxItemIndicator>
+                      </span>
+                      <span className={styles.MenuItemText}>Show Sidebar</span>
+                    </span>
+                    <span className={styles.MenuShortcut}>{hint("toggleSidebar")}</span>
+                  </Menu.CheckboxItem>
+
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    disabled={!onSelectBrowse}
+                    onClick={() => onSelectBrowse?.()}
+                  >
+                    <span className={styles.MenuItemLabel}>
+                      <span className={styles.MenuCheckSlot} />
+                      <span className={styles.MenuItemText}>Browse Online Sources</span>
+                    </span>
+                    <span className={styles.MenuShortcut}>{hint("browseOnline")}</span>
+                  </Menu.Item>
+
+                  <Menu.Separator className={styles.MenuSeparator} />
+
+                  <Menu.CheckboxItem
+                    className={styles.MenuItem}
+                    checked={Boolean(isDarkMode)}
+                    onCheckedChange={() => toggleTheme()}
+                  >
+                    <span className={styles.MenuItemLabel}>
+                      <span className={styles.MenuCheckSlot}>
+                        <Menu.CheckboxItemIndicator>
+                          <CheckIcon size={13} />
+                        </Menu.CheckboxItemIndicator>
+                      </span>
+                      <span className={styles.MenuItemText}>Dark Mode</span>
+                    </span>
+                  </Menu.CheckboxItem>
+
+                  <Menu.CheckboxItem
+                    className={styles.MenuItem}
+                    checked={isFullscreen}
+                    onCheckedChange={() => toggleFullscreen()}
+                  >
+                    <span className={styles.MenuItemLabel}>
+                      <span className={styles.MenuCheckSlot}>
+                        <Menu.CheckboxItemIndicator>
+                          <CheckIcon size={13} />
+                        </Menu.CheckboxItemIndicator>
+                      </span>
+                      <span className={styles.MenuItemText}>Fullscreen</span>
+                    </span>
+                    <span className={styles.MenuShortcut}>{hint("fullscreen")}</span>
+                  </Menu.CheckboxItem>
+
+                  <Menu.Separator className={styles.MenuSeparator} />
+
+                  <Menu.CheckboxItem
+                    className={styles.MenuItem}
+                    checked={Boolean(activeReaderCommands?.isZenMode)}
+                    disabled={!activeReaderCommands}
+                    onCheckedChange={() => activeReaderCommands?.toggleZenMode()}
+                  >
+                    <span className={styles.MenuItemLabel}>
+                      <span className={styles.MenuCheckSlot}>
+                        <Menu.CheckboxItemIndicator>
+                          <CheckIcon size={13} />
+                        </Menu.CheckboxItemIndicator>
+                      </span>
+                      <span className={styles.MenuItemText}>Zen Reading Mode</span>
+                    </span>
+                    <span className={styles.MenuShortcut}>{hint("zenMode")}</span>
+                  </Menu.CheckboxItem>
+
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    disabled={!activeReaderCommands}
+                    onClick={() => activeReaderCommands?.toggleContentsSidebar()}
+                  >
+                    <span className={styles.MenuItemLabel}>
+                      <span className={styles.MenuCheckSlot} />
+                      <span className={styles.MenuItemText}>Toggle Book Contents</span>
+                    </span>
+                  </Menu.Item>
+
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    disabled={!activeReaderCommands}
+                    onClick={() => activeReaderCommands?.openFind()}
+                  >
+                    <span className={styles.MenuItemLabel}>
+                      <span className={styles.MenuCheckSlot} />
+                      <span className={styles.MenuItemText}>Find in Book / Chapter…</span>
+                    </span>
+                    <span className={styles.MenuShortcut}>{hint("find")}</span>
+                  </Menu.Item>
+
+                  <Menu.Separator className={styles.MenuSeparator} />
+
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    disabled={!activeReaderCommands}
+                    onClick={() => activeReaderCommands?.increaseFontSize()}
+                  >
+                    <span className={styles.MenuItemLabel}>
+                      <span className={styles.MenuCheckSlot} />
+                      <span className={styles.MenuItemText}>Increase Font Size</span>
+                    </span>
+                    <span className={styles.MenuShortcut}>{hint("fontIncrease")}</span>
+                  </Menu.Item>
+
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    disabled={!activeReaderCommands}
+                    onClick={() => activeReaderCommands?.decreaseFontSize()}
+                  >
+                    <span className={styles.MenuItemLabel}>
+                      <span className={styles.MenuCheckSlot} />
+                      <span className={styles.MenuItemText}>Decrease Font Size</span>
+                    </span>
+                    <span className={styles.MenuShortcut}>{hint("fontDecrease")}</span>
+                  </Menu.Item>
+
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    disabled={!activeReaderCommands}
+                    onClick={() => activeReaderCommands?.resetFontSize()}
+                  >
+                    <span className={styles.MenuItemLabel}>
+                      <span className={styles.MenuCheckSlot} />
+                      <span className={styles.MenuItemText}>Reset Font Size</span>
+                    </span>
+                    <span className={styles.MenuShortcut}>{hint("fontReset")}</span>
+                  </Menu.Item>
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+
+          {/* ── Tools Menu ── */}
+          <Menu.Root
+            onOpenChange={(open) => {
+              if (open) onToolsMenuOpen?.();
+            }}
+          >
+            <Menu.Trigger className={styles.MenuTrigger}>Tools</Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner className={styles.MenuPositioner} sideOffset={4} align="start">
+                <Menu.Popup className={styles.MenuPopup}>
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    disabled={!onOpenDictionary}
+                    onClick={() => onOpenDictionary?.()}
+                  >
+                    <span className={styles.MenuItemText}>Dictionary Lookup…</span>
+                    <span className={styles.MenuShortcut}>{hint("dictionary")}</span>
+                  </Menu.Item>
+
+                  <Menu.Separator className={styles.MenuSeparator} />
+
+                  <Menu.SubmenuRoot>
+                    <Menu.SubmenuTrigger className={styles.MenuItem}>
+                      <span className={styles.MenuItemText}>Local Translation</span>
+                      <ChevronRightIcon size={13} className={styles.MenuSubmenuChevron} />
+                    </Menu.SubmenuTrigger>
+                    <Menu.Portal>
+                      <Menu.Positioner
+                        className={styles.MenuPositioner}
+                        sideOffset={-4}
+                        alignOffset={-4}
+                      >
+                        <Menu.Popup className={styles.MenuPopup}>
+                          <Menu.Item
+                            className={styles.MenuItem}
+                            onClick={() => onOpenSettings?.("translation")}
+                          >
+                            <span className={styles.MenuItemText}>Translation Settings…</span>
                           </Menu.Item>
-                          <Menu.Item className={styles.MenuItem} onClick={() => {}}>
-                            PNG
+                          <Menu.Item
+                            className={styles.MenuItem}
+                            disabled={!isTranslationModelLoaded || !onUnloadTranslationModel}
+                            onClick={() => onUnloadTranslationModel?.()}
+                          >
+                            <span className={styles.MenuItemText}>Unload Model from Memory</span>
                           </Menu.Item>
                         </Menu.Popup>
                       </Menu.Positioner>
                     </Menu.Portal>
-                  </Menu.SubmenuRoot> */}
+                  </Menu.SubmenuRoot>
+
+                  <Menu.SubmenuRoot>
+                    <Menu.SubmenuTrigger className={styles.MenuItem}>
+                      <span className={styles.MenuItemText}>Online Sources</span>
+                      <ChevronRightIcon size={13} className={styles.MenuSubmenuChevron} />
+                    </Menu.SubmenuTrigger>
+                    <Menu.Portal>
+                      <Menu.Positioner
+                        className={styles.MenuPositioner}
+                        sideOffset={-4}
+                        alignOffset={-4}
+                      >
+                        <Menu.Popup className={styles.MenuPopup}>
+                          <Menu.Item
+                            className={styles.MenuItem}
+                            disabled={!onSelectBrowse}
+                            onClick={() => onSelectBrowse?.()}
+                          >
+                            <span className={styles.MenuItemText}>Browse Online Sources</span>
+                          </Menu.Item>
+                          <Menu.Item
+                            className={styles.MenuItem}
+                            onClick={() => onOpenSettings?.("online")}
+                          >
+                            <span className={styles.MenuItemText}>Manage Plugins &amp; Runtime…</span>
+                          </Menu.Item>
+                        </Menu.Popup>
+                      </Menu.Positioner>
+                    </Menu.Portal>
+                  </Menu.SubmenuRoot>
 
                   <Menu.Separator className={styles.MenuSeparator} />
-                  
-                  <Menu.Item className={styles.MenuItem} onClick={() => closeWindow()}>
-                    Exit
+
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    disabled={!onReloadLibrary}
+                    onClick={() => onReloadLibrary?.()}
+                  >
+                    <span className={styles.MenuItemText}>Reload Library</span>
+                    <span className={styles.MenuShortcut}>{hint("reloadLibrary")}</span>
+                  </Menu.Item>
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+
+          {/* ── Help Menu ── */}
+          <Menu.Root>
+            <Menu.Trigger className={styles.MenuTrigger}>Help</Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner className={styles.MenuPositioner} sideOffset={4} align="start">
+                <Menu.Popup className={styles.MenuPopup}>
+                  <Menu.Item
+                    className={styles.MenuItem}
+                    disabled={!onOpenShortcuts}
+                    onClick={() => onOpenShortcuts?.()}
+                  >
+                    <span className={styles.MenuItemText}>Keyboard Shortcuts</span>
+                    <span className={styles.MenuShortcut}>{hint("shortcuts")}</span>
+                  </Menu.Item>
+
+                  <Menu.Separator className={styles.MenuSeparator} />
+
+                  <Menu.Item className={styles.MenuItem} onClick={() => void handleOpenAbout()}>
+                    <span className={styles.MenuItemText}>About Theia Reader</span>
                   </Menu.Item>
                 </Menu.Popup>
               </Menu.Positioner>
@@ -190,15 +726,44 @@ export function AppBar({
         </Menubar>
       </div>
 
-      <div
-        className={styles.Center}
-        onDoubleClick={toggleMaximise}
-        role="none"
-      />
+      <div className={styles.Center} onDoubleClick={toggleMaximise} role="none" />
 
       <div className={styles.End}>
         <div className={styles.Actions}>
-          
+          {isTranslationModelLoaded && (
+            <>
+              <Menu.Root>
+                <Menu.Trigger
+                  className={styles.ModelStatusPill}
+                  title="Local translation model loaded in memory"
+                  aria-label="Local translation model loaded in memory"
+                >
+                  <CpuIcon size={12} />
+                  <span>Model Loaded</span>
+                </Menu.Trigger>
+                <Menu.Portal>
+                  <Menu.Positioner className={styles.MenuPositioner} sideOffset={4} align="end">
+                    <Menu.Popup className={styles.MenuPopup}>
+                      <Menu.Item
+                        className={styles.MenuItem}
+                        onClick={() => onOpenSettings?.("translation")}
+                      >
+                        <span className={styles.MenuItemText}>Translation Settings…</span>
+                      </Menu.Item>
+                      <Menu.Item
+                        className={styles.MenuItem}
+                        disabled={!onUnloadTranslationModel}
+                        onClick={() => onUnloadTranslationModel?.()}
+                      >
+                        <span className={styles.MenuItemText}>Unload Model from Memory</span>
+                      </Menu.Item>
+                    </Menu.Popup>
+                  </Menu.Positioner>
+                </Menu.Portal>
+              </Menu.Root>
+              <div className={styles.Separator} />
+            </>
+          )}
         </div>
 
         <Tooltip.Root>
@@ -206,9 +771,7 @@ export function AppBar({
             delay={500}
             className={styles.WindowBtn}
             onClick={toggleTheme}
-            aria-label={
-              isDarkMode ? "Switch to light mode" : "Switch to dark mode"
-            }
+            aria-label={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
           >
             {isDarkMode ? <SunIcon size={14} /> : <MoonIcon size={14} />}
           </Tooltip.Trigger>
@@ -228,11 +791,7 @@ export function AppBar({
             onClick={toggleFullscreen}
             aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
           >
-            {isFullscreen ? (
-              <MinimizeIcon size={14} />
-            ) : (
-              <MaximizeIcon size={14} />
-            )}
+            {isFullscreen ? <MinimizeIcon size={14} /> : <MaximizeIcon size={14} />}
           </Tooltip.Trigger>
           <Tooltip.Portal>
             <Tooltip.Positioner className={styles.TooltipPositioner} sideOffset={4}>
@@ -266,11 +825,7 @@ export function AppBar({
             onClick={toggleMaximise}
             aria-label={isMaximized ? "Restore" : "Maximise"}
           >
-            {isMaximized ? (
-              <Minimize2Icon size={14} />
-            ) : (
-              <SquareIcon size={14} />
-            )}
+            {isMaximized ? <Minimize2Icon size={14} /> : <SquareIcon size={14} />}
           </Tooltip.Trigger>
           <Tooltip.Portal>
             <Tooltip.Positioner className={styles.TooltipPositioner} sideOffset={4}>

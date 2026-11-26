@@ -28,6 +28,49 @@
   font-family: "Hanken Grotesk", sans-serif;
 }
 
+.SearchForm {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.SearchInputWrap {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+}
+
+.SearchIcon {
+  position: absolute;
+  left: 0.65rem;
+  color: var(--reader-muted);
+  pointer-events: none;
+}
+
+.SearchInput {
+  width: 100%;
+  height: 34px;
+  padding: 0 0.7rem 0 2rem;
+  border-radius: 6px;
+  border: 1px solid var(--reader-chrome-border);
+  background-color: var(--reader-surface-low);
+  color: var(--reader-text);
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 0.86rem;
+  outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.SearchInput::placeholder {
+  color: var(--reader-muted);
+}
+
+.SearchInput:focus {
+  border-color: var(--reader-primary);
+  background-color: var(--reader-surface-card, #ffffff);
+}
+
 .SelectionQuote {
   padding: 0.6rem 0.75rem;
   border-radius: 8px;

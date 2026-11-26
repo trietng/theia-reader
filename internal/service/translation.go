@@ -18,8 +18,14 @@ import (
 )
 
 const (
-	translationsDirName = "translations"
+	translationsDirName        = "translations"
+	EventTranslationModelState = "translation:model-state"
 )
+
+// TranslationModelStateEvent is emitted over Wails events when the local llama.cpp model loads or unloads.
+type TranslationModelStateEvent struct {
+	Loaded bool `json:"loaded"`
+}
 
 // SupportedTranslationLanguage describes a target language supported by Hy-MT3.
 type SupportedTranslationLanguage struct {
@@ -551,7 +557,6 @@ func (s *TranslationService) UnloadTranslationModel() bool {
 
 func (s *TranslationService) unloadEngineLocked() bool {
 	s.engineMu.Lock()
-	defer s.engineMu.Unlock()
 
 	if s.idleTimer != nil {
 		s.idleTimer.Stop()
@@ -574,6 +579,11 @@ func (s *TranslationService) unloadEngineLocked() bool {
 	s.vocab = 0
 	s.loadedModelPath = ""
 	s.loadedArch = ""
+	s.engineMu.Unlock()
+
+	if hadModel {
+		s.emit(EventTranslationModelState, TranslationModelStateEvent{Loaded: false})
+	}
 	return hadModel
 }
 
@@ -719,6 +729,7 @@ func (s *TranslationService) ensureEngineLoadedLocked(status TranslationStatusRe
 	s.loadedArch = strings.ToLower(strings.TrimSpace(arch))
 	s.engineMu.Unlock()
 
+	s.emit(EventTranslationModelState, TranslationModelStateEvent{Loaded: true})
 	return nil
 }
 

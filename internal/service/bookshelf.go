@@ -20,10 +20,11 @@ import (
 )
 
 const (
-	DefaultDBFileName = "bookshelf.sqlite"
-	DefaultBooksDir   = "books"
-	DefaultCoversDir  = "covers"
-	DefaultCoverBg    = "#2b3a42"
+	DefaultDBFileName    = "bookshelf.sqlite"
+	DefaultBooksDir      = "books"
+	DefaultCoversDir     = "covers"
+	DefaultCoverBg       = "#2b3a42"
+	MaxRecentlyReadBooks = 8
 )
 
 // hexColorRegex validates HTML hex color codes: #RGB, #RGBA, #RRGGBB, #RRGGBBAA.
@@ -271,6 +272,12 @@ func (s *BookshelfService) initDB() error {
 		pinned_at INTEGER NOT NULL
 	);
 
+	CREATE TABLE IF NOT EXISTS recently_read (
+		book_id TEXT PRIMARY KEY,
+		opened_at INTEGER NOT NULL,
+		FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
+	);
+
 	CREATE INDEX IF NOT EXISTS idx_bookshelves_position ON bookshelves(position);
 	CREATE INDEX IF NOT EXISTS idx_bookshelf_books_shelf_pos ON bookshelf_books(bookshelf_id, position);
 	CREATE INDEX IF NOT EXISTS idx_bookshelf_books_book ON bookshelf_books(book_id);
@@ -278,6 +285,7 @@ func (s *BookshelfService) initDB() error {
 	CREATE INDEX IF NOT EXISTS idx_book_tags_book ON book_tags(book_id);
 	CREATE INDEX IF NOT EXISTS idx_book_tags_tag ON book_tags(tag_id);
 	CREATE INDEX IF NOT EXISTS idx_bookmarks_book_created ON bookmarks(book_id, created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_recently_read_opened_at ON recently_read(opened_at DESC);
 	`
 
 	if _, err := s.db.Exec(schema); err != nil {
@@ -1725,6 +1733,156 @@ func (s *BookshelfService) UpdateBookReadingAppearance(bookID string, appearance
 	`, bookID, normalized.Theme, normalized.FontFamily, normalized.FontSize, normalized.LineHeight, justifiedInt, normalized.LayoutFlow)
 	if err != nil {
 		return fmt.Errorf("failed to update reading appearance for %q: %w", bookID, err)
+	}
+	return nil
+}
+
+// RecordRecentlyRead records a book as recently opened and trims the recently_read table to MaxRecentlyReadBooks.
+func (s *BookshelfService) RecordRecentlyRead(bookID string) error {
+	if strings.TrimSpace(bookID) == "" {
+		return errors.New("book id cannot be empty")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() {
+		if tx != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	var dummy string
+	if err := tx.QueryRow("SELECT id FROM books WHERE id = ?", bookID).Scan(&dummy); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("book with id %q not found", bookID)
+		}
+		return err
+	}
+
+	openedAt := time.Now().UnixMilli()
+	var maxOpenedAt int64
+	if err := tx.QueryRow("SELECT COALESCE(MAX(opened_at), 0) FROM recently_read").Scan(&maxOpenedAt); err != nil {
+		return fmt.Errorf("failed to query max recently_read timestamp: %w", err)
+	}
+	if openedAt <= maxOpenedAt {
+		openedAt = maxOpenedAt + 1
+	}
+
+	if _, err := tx.Exec(`
+		INSERT INTO recently_read (book_id, opened_at)
+		VALUES (?, ?)
+		ON CONFLICT(book_id) DO UPDATE SET opened_at = excluded.opened_at
+	`, bookID, openedAt); err != nil {
+		return fmt.Errorf("failed to record recently read book: %w", err)
+	}
+
+	if _, err := tx.Exec(`
+		DELETE FROM recently_read
+		WHERE book_id NOT IN (
+			SELECT book_id FROM recently_read
+			ORDER BY opened_at DESC
+			LIMIT ?
+		)
+	`, MaxRecentlyReadBooks); err != nil {
+		return fmt.Errorf("failed to prune recently_read table: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit recently_read update: %w", err)
+	}
+	tx = nil
+	return nil
+}
+
+// GetRecentlyReadBooks returns up to MaxRecentlyReadBooks books ordered by most recently opened.
+func (s *BookshelfService) GetRecentlyReadBooks() ([]Book, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	rows, err := s.db.Query(`
+		SELECT b.id, b.title, b.author, b.progress, b.last_read, b.cover_bg, b.cover_link, b.resource_link, b.is_online
+		FROM recently_read rr
+		JOIN books b ON rr.book_id = b.id
+		ORDER BY rr.opened_at DESC
+		LIMIT ?
+	`, MaxRecentlyReadBooks)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query recently read books: %w", err)
+	}
+	defer rows.Close()
+
+	books := []Book{}
+	indexByID := make(map[string]int)
+
+	for rows.Next() {
+		var book Book
+		var isOnlineInt int
+		if err := rows.Scan(
+			&book.ID,
+			&book.Title,
+			&book.Author,
+			&book.Progress,
+			&book.LastRead,
+			&book.CoverBg,
+			&book.CoverLink,
+			&book.ResourceLink,
+			&isOnlineInt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan recently read book: %w", err)
+		}
+		book.IsOnline = isOnlineInt != 0
+		book.Tags = []string{}
+		indexByID[book.ID] = len(books)
+		books = append(books, book)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	if len(books) == 0 {
+		return books, nil
+	}
+
+	tagRows, err := s.db.Query(`
+		SELECT bt.book_id, t.name
+		FROM book_tags bt
+		JOIN tags t ON bt.tag_id = t.id
+		JOIN recently_read rr ON bt.book_id = rr.book_id
+		ORDER BY t.name ASC
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query tags for recently read books: %w", err)
+	}
+	defer tagRows.Close()
+
+	for tagRows.Next() {
+		var bookID, tagName string
+		if err := tagRows.Scan(&bookID, &tagName); err != nil {
+			return nil, fmt.Errorf("failed to scan recently read book tag: %w", err)
+		}
+		if idx, ok := indexByID[bookID]; ok {
+			books[idx].Tags = append(books[idx].Tags, tagName)
+		}
+	}
+	if err := tagRows.Err(); err != nil {
+		return nil, err
+	}
+
+	return books, nil
+}
+
+// ClearRecentlyRead removes all entries from the recently_read table.
+func (s *BookshelfService) ClearRecentlyRead() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, err := s.db.Exec("DELETE FROM recently_read"); err != nil {
+		return fmt.Errorf("failed to clear recently_read table: %w", err)
 	}
 	return nil
 }

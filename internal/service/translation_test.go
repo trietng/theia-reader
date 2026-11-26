@@ -328,3 +328,39 @@ func TestTranslateOnlineChapterAndSectionCaching(t *testing.T) {
 		t.Fatalf("expected 0 cached translations after DeleteAllBookTranslations, got %d err=%v", countAfterAll, err)
 	}
 }
+
+func TestTranslationService_ModelStateEvent(t *testing.T) {
+	tmp := t.TempDir()
+	cs, err := NewConfigServiceWithDir(tmp)
+	if err != nil {
+		t.Fatalf("NewConfigServiceWithDir: %v", err)
+	}
+	trSvc, err := NewTranslationServiceWithDir(filepath.Join(tmp, "translation"), cs, nil, nil)
+	if err != nil {
+		t.Fatalf("NewTranslationServiceWithDir: %v", err)
+	}
+	defer trSvc.Close()
+
+	var events []TranslationModelStateEvent
+	var mu sync.Mutex
+	AttachTranslationEventEmitter(trSvc, func(name string, data any) {
+		if name == EventTranslationModelState {
+			if ev, ok := data.(TranslationModelStateEvent); ok {
+				mu.Lock()
+				events = append(events, ev)
+				mu.Unlock()
+			}
+		}
+	})
+
+	// Unloading when no model is loaded must return false and not emit an event.
+	if unloaded := trSvc.UnloadTranslationModel(); unloaded {
+		t.Fatalf("expected UnloadTranslationModel to return false when nothing is loaded")
+	}
+	mu.Lock()
+	if len(events) != 0 {
+		mu.Unlock()
+		t.Fatalf("expected 0 model-state events when nothing loaded, got %d", len(events))
+	}
+	mu.Unlock()
+}

@@ -14,6 +14,7 @@ import type { FoliateView } from "foliate-js";
 import type { Book } from "./bookshelf.types";
 import { getBookFile } from "../utils/book-file-store";
 import { canUseDictionary } from "../utils/dictionary-eligibility";
+import { isForwardedAppShortcut } from "../utils/shortcuts";
 import { useWebSearchEngine } from "../utils/web-search";
 import { BookshelfService, TranslationService } from "../../bindings/theia/internal/service";
 import type {
@@ -21,9 +22,14 @@ import type {
   LayoutFlow,
   ReaderTheme,
 } from "./reading-appearance-controls.component";
-import { getFontStack, useReadingAppearance } from "../hooks/use-reading-appearance";
+import {
+  DEFAULT_READING_APPEARANCE,
+  getFontStack,
+  useReadingAppearance,
+} from "../hooks/use-reading-appearance";
 import { useTranslationStatus } from "../hooks/use-translation-status";
 import { Button } from "./button.component";
+import type { ActiveReaderCommands } from "./reader-commands.types";
 import {
   ReaderContextMenu,
   type ReaderContextMenuState,
@@ -135,6 +141,7 @@ export interface EpubReaderProps {
   onUpdateProgress?: (bookId: string, progress: number) => void;
   translationRefreshKey?: number;
   onOpenTranslationSettings?: () => void;
+  onRegisterReaderCommands?: (commands: ActiveReaderCommands | null) => void;
 }
 
 export function EpubReader({
@@ -144,6 +151,7 @@ export function EpubReader({
   onUpdateProgress,
   translationRefreshKey = 0,
   onOpenTranslationSettings,
+  onRegisterReaderCommands,
 }: EpubReaderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateView | null>(null);
@@ -188,6 +196,37 @@ export function EpubReader({
     tab: ReaderSidebarTab;
     seq: number;
   } | null>(null);
+  const [sidebarToggleSeq, setSidebarToggleSeq] = useState(0);
+  const [isZenMode, setIsZenMode] = useState(false);
+  const onRegisterReaderCommandsRef = useRef(onRegisterReaderCommands);
+  onRegisterReaderCommandsRef.current = onRegisterReaderCommands;
+
+  useEffect(() => {
+    onRegisterReaderCommandsRef.current?.({
+      isZenMode,
+      toggleZenMode: () => setIsZenMode((v) => !v),
+      toggleContentsSidebar: () => setSidebarToggleSeq((s) => s + 1),
+      openFind: () => openSearchSidebarRef.current(),
+      increaseFontSize: () => {
+        const cur = appearanceRef.current;
+        setAppearance({ ...cur, fontSize: Math.min(28, cur.fontSize + 1) });
+      },
+      decreaseFontSize: () => {
+        const cur = appearanceRef.current;
+        setAppearance({ ...cur, fontSize: Math.max(13, cur.fontSize - 1) });
+      },
+      resetFontSize: () => {
+        const cur = appearanceRef.current;
+        setAppearance({ ...cur, fontSize: DEFAULT_READING_APPEARANCE.fontSize });
+      },
+    });
+  }, [isZenMode, setAppearance]);
+
+  useEffect(() => {
+    return () => {
+      onRegisterReaderCommandsRef.current?.(null);
+    };
+  }, []);
 
   // Full-book search state (powered by foliate-js view.search())
   const [searchQuery, setSearchQuery] = useState("");
@@ -749,6 +788,22 @@ export function EpubReader({
               const sel = doc.defaultView?.getSelection()?.toString().trim() ?? "";
               const prefill = sel && sel.length <= 120 && !sel.includes("\n") ? sel : undefined;
               openSearchSidebarRef.current(prefill);
+              return;
+            }
+            if (isForwardedAppShortcut(ev)) {
+              ev.preventDefault();
+              window.dispatchEvent(
+                new KeyboardEvent("keydown", {
+                  key: ev.key,
+                  code: ev.code,
+                  ctrlKey: ev.ctrlKey,
+                  metaKey: ev.metaKey,
+                  shiftKey: ev.shiftKey,
+                  altKey: ev.altKey,
+                  bubbles: true,
+                  cancelable: true,
+                }),
+              );
             }
           });
         }) as EventListener);
@@ -1199,6 +1254,9 @@ export function EpubReader({
       }
       sidebarWidth={310}
       sidebarOpenRequest={sidebarOpenRequest}
+      sidebarToggleSeq={sidebarToggleSeq}
+      zenMode={isZenMode}
+      onZenModeChange={setIsZenMode}
       bookmarkTitle="Bookmark Current Page"
       onToggleBookmark={handleToggleBookmark}
       contentsTabLabel="Contents"

@@ -938,3 +938,109 @@ func TestBookshelfService_ReadingAppearance(t *testing.T) {
 		t.Errorf("expected 0 reading_appearance rows after book delete, got %d", count)
 	}
 }
+
+func TestBookshelfService_RecentlyRead(t *testing.T) {
+	service, err := NewBookshelfServiceWithPath(":memory:")
+	if err != nil {
+		t.Fatalf("failed to create service: %v", err)
+	}
+	defer service.Close()
+
+	shelf, err := service.CreateBookshelf("Library")
+	if err != nil {
+		t.Fatalf("failed to create shelf: %v", err)
+	}
+
+	// Initially empty
+	initial, err := service.GetRecentlyReadBooks()
+	if err != nil {
+		t.Fatalf("failed to get initial recently read books: %v", err)
+	}
+	if len(initial) != 0 {
+		t.Fatalf("expected 0 recently read books initially, got %d", len(initial))
+	}
+
+	// Add 10 books and record all 10
+	books := make([]*Book, 0, 10)
+	for i := 1; i <= 10; i++ {
+		b, err := service.AddBookToShelf(shelf.ID, Book{
+			Title:  "Book " + string(rune('A'+i-1)),
+			Author: "Author",
+			Tags:   []string{"Tag1"},
+		})
+		if err != nil {
+			t.Fatalf("failed to add book %d: %v", i, err)
+		}
+		books = append(books, b)
+		if err := service.RecordRecentlyRead(b.ID); err != nil {
+			t.Fatalf("failed to record recently read for book %d: %v", i, err)
+		}
+	}
+
+	// Table and query must stay strictly capped at MaxRecentlyReadBooks (8), newest first
+	recent, err := service.GetRecentlyReadBooks()
+	if err != nil {
+		t.Fatalf("failed to get recently read books: %v", err)
+	}
+	if len(recent) != MaxRecentlyReadBooks {
+		t.Fatalf("expected %d recently read books, got %d", MaxRecentlyReadBooks, len(recent))
+	}
+	// Newest should be Book J (index 9), oldest kept should be Book C (index 2)
+	if recent[0].ID != books[9].ID {
+		t.Errorf("expected newest book %q, got %q", books[9].ID, recent[0].ID)
+	}
+	if recent[7].ID != books[2].ID {
+		t.Errorf("expected 8th book %q, got %q", books[2].ID, recent[7].ID)
+	}
+	if len(recent[0].Tags) != 1 || recent[0].Tags[0] != "Tag1" {
+		t.Errorf("expected tags hydrated on recently read book, got %v", recent[0].Tags)
+	}
+
+	// Verify underlying table row count is also pruned to 8
+	var rowCount int
+	if err := service.db.QueryRow("SELECT COUNT(*) FROM recently_read").Scan(&rowCount); err != nil {
+		t.Fatalf("failed to count recently_read rows: %v", err)
+	}
+	if rowCount != MaxRecentlyReadBooks {
+		t.Errorf("expected %d rows in recently_read table, got %d", MaxRecentlyReadBooks, rowCount)
+	}
+
+	// Re-opening an existing recent book moves it to the top without duplicating
+	if err := service.RecordRecentlyRead(books[4].ID); err != nil {
+		t.Fatalf("failed to re-record book 5: %v", err)
+	}
+	recentAfterBump, err := service.GetRecentlyReadBooks()
+	if err != nil {
+		t.Fatalf("failed to get recently read after bump: %v", err)
+	}
+	if len(recentAfterBump) != MaxRecentlyReadBooks {
+		t.Fatalf("expected %d books after bump, got %d", MaxRecentlyReadBooks, len(recentAfterBump))
+	}
+	if recentAfterBump[0].ID != books[4].ID {
+		t.Errorf("expected bumped book %q at index 0, got %q", books[4].ID, recentAfterBump[0].ID)
+	}
+
+	// Deleting a book cascades to recently_read
+	if err := service.DeleteBook(books[4].ID); err != nil {
+		t.Fatalf("failed to delete book: %v", err)
+	}
+	recentAfterDelete, err := service.GetRecentlyReadBooks()
+	if err != nil {
+		t.Fatalf("failed to get recently read after delete: %v", err)
+	}
+	if len(recentAfterDelete) != MaxRecentlyReadBooks-1 {
+		t.Fatalf("expected %d books after delete, got %d", MaxRecentlyReadBooks-1, len(recentAfterDelete))
+	}
+
+	// ClearRecentlyRead empties the table
+	if err := service.ClearRecentlyRead(); err != nil {
+		t.Fatalf("failed to clear recently read: %v", err)
+	}
+	recentAfterClear, err := service.GetRecentlyReadBooks()
+	if err != nil {
+		t.Fatalf("failed to get recently read after clear: %v", err)
+	}
+	if len(recentAfterClear) != 0 {
+		t.Errorf("expected 0 books after clear, got %d", len(recentAfterClear))
+	}
+}

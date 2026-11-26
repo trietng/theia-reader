@@ -6,7 +6,6 @@
    - Text: #191c1f / #dcd7ce
    - Secondary / icon: #53433e / #a89f91
    - Hover fill: #eceef2 / rgba(255, 255, 255, 0.08)
-   - Pill Toolbar Icon Buttons: 34×34 px, 500 ms tooltip delay
    - Floating HUD (Level 2) elevation for menu popup
    - Typography: Hanken Grotesk (ui-body-medium / ui-label)
    ──────────────────────────────────────────────────────────────────── */
@@ -15,7 +14,7 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  margin-inline-start: 4px;
+  margin-inline-start: 6px;
   margin-inline-end: 6px;
   pointer-events: none;
   border: solid 1px transparent;
@@ -36,6 +35,7 @@
   --bar-icon: #53433e;
   --bar-hover: #eceef2;
   --bar-separator: rgba(217, 194, 186, 0.45);
+  --bar-muted: #86736d;
 
   display: flex;
   align-items: center;
@@ -57,6 +57,7 @@
   --bar-icon: #a89f91;
   --bar-hover: rgba(255, 255, 255, 0.08);
   --bar-separator: rgba(255, 255, 255, 0.12);
+  --bar-muted: #8d867c;
 }
 
 /* Regions */
@@ -86,7 +87,7 @@
 .Title {
   margin-inline: 8px;
   text-align: left;
-  font-family: 'Hanken Grotesk', sans-serif; /* ui-body-medium */
+  font-family: "Hanken Grotesk", sans-serif;
   font-size: 16px;
   font-weight: 600;
   line-height: 24px;
@@ -95,36 +96,65 @@
   transition: color 0.2s ease;
 }
 
-/* Menu trigger (Toolbar Icon Button — 36×36 px) */
+/* Menubar & Triggers */
+
+.MenuBar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
 
 .MenuTrigger {
   background: none;
   border: none;
   color: var(--bar-icon);
   cursor: pointer;
-  width: 36px;
-  height: 36px;
+  width: auto;
+  height: 28px;
+  padding: 0 10px;
   border-radius: 0.25rem;
-  padding: 0;
-  display: flex;
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: 0.01em;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  outline: none;
   transition:
     background 0.15s ease,
     color 0.15s ease;
 }
 
-.MenuTrigger:hover {
+.MenuTrigger:hover,
+.MenuTrigger[data-popup-open] {
   background: var(--bar-hover);
   color: var(--bar-text);
 }
 
-/* Actions cluster (Toolbar Icon Buttons) */
+.MenuTrigger:focus-visible,
+.WindowBtn:focus-visible,
+.ModelStatusPill:focus-visible {
+  outline: 2px solid #8c4a32;
+  outline-offset: -2px;
+}
+
+:global([data-theme="dark"]) .MenuTrigger:focus-visible,
+:global([data-theme="dark"]) .WindowBtn:focus-visible,
+:global([data-theme="dark"]) .ModelStatusPill:focus-visible,
+:global(.dark) .MenuTrigger:focus-visible,
+:global(.dark) .WindowBtn:focus-visible,
+:global(.dark) .ModelStatusPill:focus-visible {
+  outline-color: #d47a5b;
+}
+
+/* Actions cluster (Toolbar Icon Buttons / Status Pill) */
 
 .Actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   padding-right: 4px;
 }
 
@@ -135,7 +165,7 @@
   cursor: pointer;
   width: 34px;
   height: 34px;
-  border-radius: 0.25rem; /* 4 px — Standard UI */
+  border-radius: 0.25rem;
   padding: 0;
   display: flex;
   align-items: center;
@@ -148,6 +178,43 @@
 .ActionBtn:hover {
   background: var(--bar-hover);
   color: var(--bar-text);
+}
+
+.ModelStatusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  border: 1px solid rgba(91, 112, 101, 0.35);
+  background: rgba(91, 112, 101, 0.12);
+  color: #3f5048;
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.ModelStatusPill:hover {
+  background: rgba(91, 112, 101, 0.2);
+  border-color: rgba(91, 112, 101, 0.55);
+}
+
+:global([data-theme="dark"]) .ModelStatusPill,
+:global(.dark) .ModelStatusPill {
+  border-color: rgba(126, 153, 139, 0.35);
+  background: rgba(126, 153, 139, 0.16);
+  color: #b5ccbf;
+}
+
+:global([data-theme="dark"]) .ModelStatusPill:hover,
+:global(.dark) .ModelStatusPill:hover {
+  background: rgba(126, 153, 139, 0.26);
 }
 
 /* Divider separator between actions and window controls */
@@ -168,14 +235,25 @@
 }
 
 .MenuPopup {
-  background: #ffffff; /* surface-container-lowest */
+  background: #ffffff;
   border: 1px solid rgba(217, 194, 186, 0.45);
-  border-radius: 0.5rem; /* 8 px — Floating Controls & Cards */
+  border-radius: 0.5rem;
   padding: 4px;
-  min-width: 180px;
+  min-width: 220px;
+  max-width: 320px;
   box-shadow:
     0 2px 4px rgba(36, 39, 42, 0.04),
-    0 8px 24px rgba(36, 39, 42, 0.08); /* Level 2 elevation */
+    0 8px 24px rgba(36, 39, 42, 0.08);
+  transform-origin: var(--transform-origin, top left);
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+
+.MenuPopup[data-starting-style],
+.MenuPopup[data-ending-style] {
+  opacity: 0;
+  transform: translateY(-2px) scale(0.98);
 }
 
 :global([data-theme="dark"]) .MenuPopup,
@@ -188,19 +266,19 @@
 /* Menu items */
 
 .MenuItem {
-  padding: 8px 14px;
+  padding: 6px 12px;
   cursor: pointer;
-  border-radius: 0.25rem; /* 4 px — Standard UI */
-  font-family: 'Hanken Grotesk', sans-serif; /* ui-body */
-  font-size: 14px;
+  border-radius: 0.25rem;
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 13px;
   font-weight: 400;
-  line-height: 20px;
+  line-height: 18px;
   color: #191c1f;
   outline: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   transition:
     background 0.15s ease,
     color 0.15s ease;
@@ -213,7 +291,7 @@
 
 .MenuItem:hover,
 .MenuItem[data-highlighted] {
-  background: #eceef2; /* surface-container */
+  background: #eceef2;
 }
 
 :global([data-theme="dark"]) .MenuItem:hover,
@@ -221,6 +299,74 @@
 :global(.dark) .MenuItem:hover,
 :global(.dark) .MenuItem[data-highlighted] {
   background: rgba(255, 255, 255, 0.08);
+}
+
+.MenuItem[data-disabled] {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
+}
+
+.MenuItemLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.MenuItemText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.MenuShortcut {
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: #86736d;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+:global([data-theme="dark"]) .MenuShortcut,
+:global(.dark) .MenuShortcut {
+  color: #8d867c;
+}
+
+.MenuSubmenuChevron {
+  flex-shrink: 0;
+  opacity: 0.65;
+}
+
+.MenuCheckSlot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: #6f331d;
+}
+
+:global([data-theme="dark"]) .MenuCheckSlot,
+:global(.dark) .MenuCheckSlot {
+  color: #ffb59c;
+}
+
+.MenuEmptyState {
+  padding: 6px 12px;
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 12px;
+  font-style: italic;
+  color: #86736d;
+}
+
+:global([data-theme="dark"]) .MenuEmptyState,
+:global(.dark) .MenuEmptyState {
+  color: #8d867c;
 }
 
 .MenuSeparator {
@@ -259,22 +405,22 @@
 /* ── Close button override ───────────────────────────────────────────── */
 
 .CloseBtn:hover {
-  background: #ba1a1a; /* error */
+  background: #ba1a1a;
   color: #ffffff;
 }
 
 /* ── Tooltip ─────────────────────────────────────────────────────────── */
 
 .Tooltip {
-  background: #2e3134; /* inverse-surface */
-  color: #eff1f5; /* inverse-on-surface */
-  font-family: 'Hanken Grotesk', sans-serif; /* ui-label */
+  background: #2e3134;
+  color: #eff1f5;
+  font-family: "Hanken Grotesk", sans-serif;
   font-size: 12px;
   font-weight: 500;
   line-height: 16px;
   letter-spacing: 0.02em;
   padding: 4px 8px;
-  border-radius: 0.25rem; /* 4 px — Standard UI */
+  border-radius: 0.25rem;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
 

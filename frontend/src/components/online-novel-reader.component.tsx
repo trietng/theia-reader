@@ -24,7 +24,11 @@ import {
   type OnlineNovelPlaylist,
   type PlaylistChapter,
 } from "../../bindings/theia/internal/service";
-import { getFontStack, useReadingAppearance } from "../hooks/use-reading-appearance";
+import {
+  DEFAULT_READING_APPEARANCE,
+  getFontStack,
+  useReadingAppearance,
+} from "../hooks/use-reading-appearance";
 import { useTranslationStatus } from "../hooks/use-translation-status";
 import {
   applyDomSearchHighlights,
@@ -37,6 +41,7 @@ import { useWebSearchEngine } from "../utils/web-search";
 import type { Book } from "./bookshelf.types";
 import { Button } from "./button.component";
 import { Modal } from "./modal.component";
+import type { ActiveReaderCommands } from "./reader-commands.types";
 import {
   ReaderContextMenu,
   type ReaderContextMenuState,
@@ -64,6 +69,7 @@ export interface OnlineNovelReaderProps {
   onRefreshCover?: (book: Book) => Promise<void> | void;
   translationRefreshKey?: number;
   onOpenTranslationSettings?: () => void;
+  onRegisterReaderCommands?: (commands: ActiveReaderCommands | null) => void;
 }
 
 export function OnlineNovelReader({
@@ -74,6 +80,7 @@ export function OnlineNovelReader({
   onRefreshCover,
   translationRefreshKey = 0,
   onOpenTranslationSettings,
+  onRegisterReaderCommands,
 }: OnlineNovelReaderProps) {
   const paperRef = useRef<HTMLDivElement>(null);
   const proseRef = useRef<HTMLDivElement>(null);
@@ -127,7 +134,14 @@ export function OnlineNovelReader({
   // TOC filter & reading appearance
   const [tocFilter, setTocFilter] = useState("");
   const { appearance, setAppearance } = useReadingAppearance(book.id, "scrolled");
+  const appearanceRef = useRef(appearance);
+  appearanceRef.current = appearance;
   const webSearchEngine = useWebSearchEngine(translationRefreshKey);
+  const [sidebarToggleSeq, setSidebarToggleSeq] = useState(0);
+  const [isZenMode, setIsZenMode] = useState(false);
+  const onRegisterReaderCommandsRef = useRef(onRegisterReaderCommands);
+  onRegisterReaderCommandsRef.current = onRegisterReaderCommands;
+  const openFindBarRef = useRef<(initialQuery?: string) => void>(() => {});
 
   // In-chapter find bar & text-selection context menu
   const [isFindOpen, setIsFindOpen] = useState(false);
@@ -372,6 +386,34 @@ export function OnlineNovelReader({
       setFindQuery(initialQuery);
     }
     setFindFocusSeq((n) => n + 1);
+  }, []);
+  openFindBarRef.current = openFindBar;
+
+  useEffect(() => {
+    onRegisterReaderCommandsRef.current?.({
+      isZenMode,
+      toggleZenMode: () => setIsZenMode((v) => !v),
+      toggleContentsSidebar: () => setSidebarToggleSeq((s) => s + 1),
+      openFind: () => openFindBarRef.current(),
+      increaseFontSize: () => {
+        const cur = appearanceRef.current;
+        setAppearance({ ...cur, fontSize: Math.min(28, cur.fontSize + 1) });
+      },
+      decreaseFontSize: () => {
+        const cur = appearanceRef.current;
+        setAppearance({ ...cur, fontSize: Math.max(13, cur.fontSize - 1) });
+      },
+      resetFontSize: () => {
+        const cur = appearanceRef.current;
+        setAppearance({ ...cur, fontSize: DEFAULT_READING_APPEARANCE.fontSize });
+      },
+    });
+  }, [isZenMode, setAppearance]);
+
+  useEffect(() => {
+    return () => {
+      onRegisterReaderCommandsRef.current?.(null);
+    };
   }, []);
 
   const closeFindBar = useCallback(() => {
@@ -1181,6 +1223,9 @@ export function OnlineNovelReader({
       appearance={appearance}
       onAppearanceChange={setAppearance}
       sidebarWidth={320}
+      sidebarToggleSeq={sidebarToggleSeq}
+      zenMode={isZenMode}
+      onZenModeChange={setIsZenMode}
       selectableStage
       headerExtraActions={
         <>

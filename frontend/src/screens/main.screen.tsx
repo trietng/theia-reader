@@ -4,7 +4,10 @@ import { BookshelfContent } from "@/components/bookshelf-content.component";
 import { Button } from "@/components/button.component";
 import { EmptyState } from "@/components/empty-state.component";
 import { EpubReader } from "@/components/epub-reader.component";
+import { KeyboardShortcutsModal } from "@/components/keyboard-shortcuts-modal.component";
 import { Modal } from "@/components/modal.component";
+import type { ActiveReaderCommands } from "@/components/reader-commands.types";
+import { ReaderDictionaryModal } from "@/components/reader-dictionary-modal.component";
 import { SettingsDialog, type SettingsTab } from "@/components/settings-dialog.component";
 import { Sidebar } from "@/components/sidebar.component";
 import type {
@@ -17,6 +20,7 @@ import { DEFAULT_COVER_BG, isValidHexColor } from "@/components/bookshelf.types"
 import { BrowseOnline } from "@/components/browse-online.component";
 import { OnlineNovelReader } from "@/components/online-novel-reader.component";
 import { TabBar } from "@/components/tab-bar.component";
+import { useTranslationStatus } from "@/hooks/use-translation-status";
 import {
   getBookFile,
   invalidateBookCover,
@@ -24,12 +28,14 @@ import {
   storeBookFile,
 } from "@/utils/book-file-store";
 import { parseEpubMetadata } from "@/utils/parse-epub";
+import { useWebSearchEngine } from "@/utils/web-search";
 import { BookMarkedIcon, BookOpenIcon, CheckIcon, GlobeIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookshelfService,
   ConfigService,
   OnlineSourcesService,
+  TranslationService,
 } from "../../bindings/theia/internal/service";
 import type { Book as ServiceBook, Bookshelf as ServiceBookshelf } from "../../bindings/theia/internal/service";
 import styles from "./main.screen.module.css";
@@ -77,6 +83,8 @@ export function MainScreen() {
   const [onlineRuntimeRefreshKey, setOnlineRuntimeRefreshKey] = useState(0);
 
   // Modals state
+  const [isCreatingShelfModalOpen, setIsCreatingShelfModalOpen] = useState(false);
+  const [newShelfModalName, setNewShelfModalName] = useState("");
   const [deletingShelf, setDeletingShelf] = useState<Bookshelf | null>(null);
   const [renamingShelf, setRenamingShelf] = useState<Bookshelf | null>(null);
   const [renameShelfName, setRenameShelfName] = useState("");
@@ -86,12 +94,32 @@ export function MainScreen() {
   const [editBookTags, setEditBookTags] = useState("");
   const [editBookCoverBg, setEditBookCoverBg] = useState(DEFAULT_COVER_BG);
   const [removingBook, setRemovingBook] = useState<{ shelf: Bookshelf; book: Book } | null>(null);
+  const [isDictionaryOpen, setIsDictionaryOpen] = useState(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [recentBooks, setRecentBooks] = useState<Book[]>([]);
+  const [activeReaderCommands, setActiveReaderCommands] = useState<ActiveReaderCommands | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const coverFileInputRef = useRef<HTMLInputElement>(null);
   const coverTargetBookIdRef = useRef<string | null>(null);
 
+  const webSearchEngine = useWebSearchEngine(onlineRuntimeRefreshKey);
+  const {
+    status: translationStatus,
+    recheck: recheckTranslationStatus,
+  } = useTranslationStatus(onlineRuntimeRefreshKey);
+
   // Track online books imported
   const [importedBookIds, setImportedBookIds] = useState<Set<string>>(new Set());
+
+  // Load recently read books from BookshelfService (backed by recently_read SQLite table)
+  const loadRecentBooks = useCallback(async () => {
+    try {
+      const data = await BookshelfService.GetRecentlyReadBooks();
+      setRecentBooks((data ?? []).map(normalizeBook));
+    } catch (err) {
+      console.warn("Failed to load recently read books:", err);
+    }
+  }, []);
 
   // Load bookshelves from the service on mount
   const loadShelves = async () => {
@@ -131,7 +159,8 @@ export function MainScreen() {
   }, []);
 
   useEffect(() => {
-    loadShelves();
+    void loadShelves();
+    void loadRecentBooks();
     void refreshImportedOnlineKeys();
     ConfigService.GetConfigData()
       .then((cfg) => {
@@ -142,7 +171,7 @@ export function MainScreen() {
         console.warn("Failed to load config:", err);
         setIsThemeLoaded(true);
       });
-  }, [refreshImportedOnlineKeys]);
+  }, [loadRecentBooks, refreshImportedOnlineKeys]);
 
   useEffect(() => {
     if (!isThemeLoaded) return;
@@ -161,6 +190,12 @@ export function MainScreen() {
 
   // Determine current active tab
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
+
+  useEffect(() => {
+    if (activeTab?.type !== "reader") {
+      setActiveReaderCommands(null);
+    }
+  }, [activeTab?.type]);
 
   // Determine active bookshelf for content / target
   const activeShelfId = activeTab?.type === "shelf" ? activeTab.shelfId : shelves[0]?.id;
@@ -222,11 +257,60 @@ export function MainScreen() {
     }
   };
 
+  const handleCloseOtherTabs = () => {
+    if (!activeTabId) return;
+    setTabs((prev) => prev.filter((t) => t.id === activeTabId));
+  };
+
+  const handleCloseAllTabs = () => {
+    setTabs([]);
+    setActiveTabId("");
+  };
+
+  const handleClearRecentBooks = async () => {
+    try {
+      await BookshelfService.ClearRecentlyRead();
+      setRecentBooks([]);
+    } catch (err) {
+      console.warn("Failed to clear recently read books:", err);
+    }
+  };
+
+  const handleReloadLibrary = async () => {
+    await Promise.all([loadShelves(), loadRecentBooks(), refreshImportedOnlineKeys()]);
+  };
+
+  const handleUnloadTranslationModel = async () => {
+    try {
+      await TranslationService.UnloadTranslationModel();
+      setOnlineRuntimeRefreshKey((k) => k + 1);
+      await recheckTranslationStatus();
+    } catch (err) {
+      console.warn("Failed to unload translation model:", err);
+    }
+  };
+
+  const handleConfirmCreateShelfModal = async () => {
+    const trimmed = newShelfModalName.trim();
+    if (!trimmed) return;
+    await handleAddShelf(trimmed);
+    setIsCreatingShelfModalOpen(false);
+    setNewShelfModalName("");
+  };
+
   // Open reader tab for a specific book (EPUB or Online Novel Playlist)
   const handleOpenReaderForBook = async (
     targetBook: Book,
     initialChapterPath?: string,
   ) => {
+    if (targetBook.id) {
+      void BookshelfService.RecordRecentlyRead(targetBook.id)
+        .then(() => loadRecentBooks())
+        .catch((err) => {
+          console.warn("Failed to record recently read book:", err);
+        });
+    }
+
     const existingTab = tabs.find(
       (t) => t.type === "reader" && t.book?.id === targetBook.id,
     );
@@ -284,6 +368,9 @@ export function MainScreen() {
             b.id === bookId ? { ...b, progress, lastRead: now } : b,
           ),
         })),
+      );
+      setRecentBooks((prev) =>
+        prev.map((b) => (b.id === bookId ? { ...b, progress, lastRead: now } : b)),
       );
     } catch (err) {
       console.warn("Failed to persist book progress:", err);
@@ -383,6 +470,7 @@ export function MainScreen() {
         setActiveTabId(nextTabs[0]?.id ?? "");
       }
       void refreshImportedOnlineKeys();
+      void loadRecentBooks();
     } catch (err) {
       console.error("Failed to delete bookshelf:", err);
     } finally {
@@ -452,6 +540,9 @@ export function MainScreen() {
             ? { ...t, title: updatedBook.title, book: updatedBook }
             : t,
         ),
+      );
+      setRecentBooks((prev) =>
+        prev.map((b) => (b.id === updatedBook.id ? updatedBook : b)),
       );
       setEditingBook(null);
     } catch (err) {
@@ -541,6 +632,7 @@ export function MainScreen() {
           setActiveTabId(nextTabs[0]?.id ?? "");
         }
         void refreshImportedOnlineKeys();
+        void loadRecentBooks();
       }
     } catch (err) {
       console.error("Failed to remove book from shelf:", err);
@@ -718,10 +810,36 @@ export function MainScreen() {
       <AppBar
         isDarkMode={isDarkMode}
         onDarkModeChange={setIsDarkMode}
-        onOpenSettings={() => {
-          setSettingsInitialTab("general");
+        onOpenSettings={(tab) => {
+          setSettingsInitialTab(tab ?? "general");
           setIsSettingsOpen(true);
         }}
+        onImportEpub={handleTriggerImportBook}
+        onOpenGeneralReader={() => handleOpenGeneralReader()}
+        onNewShelf={() => {
+          setNewShelfModalName("");
+          setIsCreatingShelfModalOpen(true);
+        }}
+        recentBooks={recentBooks}
+        onOpenBook={(book) => void handleOpenReaderForBook(book)}
+        onClearRecentBooks={() => void handleClearRecentBooks()}
+        hasActiveTab={Boolean(activeTab)}
+        tabCount={tabs.length}
+        onCloseActiveTab={() => {
+          if (activeTabId) handleCloseTab(activeTabId);
+        }}
+        onCloseOtherTabs={handleCloseOtherTabs}
+        onCloseAllTabs={handleCloseAllTabs}
+        isSidebarOpen={isSidebarOpen}
+        onToggleSidebar={handleToggleSidebar}
+        onSelectBrowse={handleSelectBrowse}
+        activeReaderCommands={activeReaderCommands}
+        onOpenDictionary={() => setIsDictionaryOpen(true)}
+        isTranslationModelLoaded={Boolean(translationStatus?.modelLoaded)}
+        onUnloadTranslationModel={() => void handleUnloadTranslationModel()}
+        onToolsMenuOpen={() => void recheckTranslationStatus()}
+        onReloadLibrary={() => void handleReloadLibrary()}
+        onOpenShortcuts={() => setIsShortcutsOpen(true)}
       />
 
       <div className={styles.WorkspaceRoot}>
@@ -782,6 +900,7 @@ export function MainScreen() {
                     setSettingsInitialTab("translation");
                     setIsSettingsOpen(true);
                   }}
+                  onRegisterReaderCommands={setActiveReaderCommands}
                 />
               ) : (
                 <EpubReader
@@ -794,6 +913,7 @@ export function MainScreen() {
                     setSettingsInitialTab("translation");
                     setIsSettingsOpen(true);
                   }}
+                  onRegisterReaderCommands={setActiveReaderCommands}
                 />
               )
             ) : (
@@ -1030,6 +1150,70 @@ export function MainScreen() {
             </Button>
           </>
         }
+      />
+
+      {/* ── Create Bookshelf Dialog (from File → New Bookshelf) ── */}
+      <Modal
+        size="sm"
+        open={isCreatingShelfModalOpen}
+        onOpenChange={(open) => {
+          setIsCreatingShelfModalOpen(open);
+          if (!open) setNewShelfModalName("");
+        }}
+        title="New Bookshelf"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleConfirmCreateShelfModal();
+        }}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setIsCreatingShelfModalOpen(false);
+                setNewShelfModalName("");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={!newShelfModalName.trim()}
+            >
+              <CheckIcon size={14} />
+              <span>Create</span>
+            </Button>
+          </>
+        }
+      >
+        <Field.Root className={styles.FormGroup}>
+          <Field.Label className={styles.FormLabel}>Bookshelf Name</Field.Label>
+          <Field.Control
+            type="text"
+            autoFocus
+            className={styles.FormInput}
+            placeholder="e.g. Currently Reading"
+            value={newShelfModalName}
+            onChange={(e) => setNewShelfModalName(e.target.value)}
+          />
+        </Field.Root>
+      </Modal>
+
+      {/* ── Standalone Dictionary Lookup Dialog (Tools → Dictionary Lookup) ── */}
+      <ReaderDictionaryModal
+        text={null}
+        open={isDictionaryOpen}
+        allowManualSearch
+        theme={isDarkMode ? "night" : "parchment"}
+        searchEngine={webSearchEngine}
+        onClose={() => setIsDictionaryOpen(false)}
+      />
+
+      {/* ── Keyboard Shortcuts Dialog (Help → Keyboard Shortcuts) ── */}
+      <KeyboardShortcutsModal
+        open={isShortcutsOpen}
+        onOpenChange={setIsShortcutsOpen}
       />
 
       {/* ── Settings Dialog ── */}

@@ -31,6 +31,13 @@ export function AddBookmark(bm: $models.Bookmark): $CancellablePromise<$models.B
 }
 
 /**
+ * ClearRecentlyRead removes all entries from the recently_read table.
+ */
+export function ClearRecentlyRead(): $CancellablePromise<void> {
+    return $Call.ByID(82521389);
+}
+
+/**
  * Close closes the underlying SQLite database connection.
  */
 export function Close(): $CancellablePromise<void> {
@@ -167,10 +174,24 @@ export function GetOnlineNovelRef(bookID: string): $CancellablePromise<$models.O
 }
 
 /**
+ * GetRecentlyReadBooks returns up to MaxRecentlyReadBooks books ordered by most recently opened.
+ */
+export function GetRecentlyReadBooks(): $CancellablePromise<$models.Book[] | null> {
+    return $Call.ByID(1321517134);
+}
+
+/**
  * MoveBook moves a book from one bookshelf to another at position 0.
  */
 export function MoveBook(bookID: string, fromShelfID: string, toShelfID: string): $CancellablePromise<void> {
     return $Call.ByID(2776659112, bookID, fromShelfID, toShelfID);
+}
+
+/**
+ * RecordRecentlyRead records a book as recently opened and trims the recently_read table to MaxRecentlyReadBooks.
+ */
+export function RecordRecentlyRead(bookID: string): $CancellablePromise<void> {
+    return $Call.ByID(1425809029, bookID);
 }
 
 /**

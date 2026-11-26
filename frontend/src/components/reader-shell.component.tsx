@@ -62,6 +62,9 @@ export interface ReaderShellProps {
   searchTabLabel?: ReactNode;
   searchPanel?: ReactNode;
   sidebarOpenRequest?: { tab: ReaderSidebarTab; seq: number } | null;
+  sidebarToggleSeq?: number;
+  zenMode?: boolean;
+  onZenModeChange?: (zen: boolean) => void;
   bookmarks: ReaderBookmarkItem[];
   bookmarksEmptyText: string;
   bookmarkPercentSuffix?: string;
@@ -104,6 +107,9 @@ export function ReaderShell({
   searchTabLabel = "Search",
   searchPanel,
   sidebarOpenRequest,
+  sidebarToggleSeq,
+  zenMode,
+  onZenModeChange,
   bookmarks,
   bookmarksEmptyText,
   bookmarkPercentSuffix = "%",
@@ -131,25 +137,53 @@ export function ReaderShell({
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<ReaderSidebarTab>("contents");
   const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
-  const [isZenMode, setIsZenMode] = useState(false);
+  const [internalZenMode, setInternalZenMode] = useState(false);
+  const isZenMode = zenMode !== undefined ? zenMode : internalZenMode;
+
+  const setIsZenMode = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === "function" ? next(isZenMode) : next;
+    if (onZenModeChange) {
+      onZenModeChange(resolved);
+    } else {
+      setInternalZenMode(resolved);
+    }
+  };
 
   useEffect(() => {
     if (!sidebarOpenRequest || sidebarOpenRequest.seq <= 0) return;
-    setIsZenMode(false);
+    if (onZenModeChange) {
+      onZenModeChange(false);
+    } else {
+      setInternalZenMode(false);
+    }
     setIsSidebarOpen(true);
     setSidebarTab(sidebarOpenRequest.tab);
-  }, [sidebarOpenRequest]);
+  }, [sidebarOpenRequest, onZenModeChange]);
+
+  useEffect(() => {
+    if (!sidebarToggleSeq || sidebarToggleSeq <= 0) return;
+    if (onZenModeChange) {
+      onZenModeChange(false);
+    } else {
+      setInternalZenMode(false);
+    }
+    setIsSidebarOpen((prev) => !prev);
+  }, [sidebarToggleSeq, onZenModeChange]);
 
   useEffect(() => {
     if (!isZenMode) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {
-        setIsZenMode(false);
+        if (onZenModeChange) {
+          onZenModeChange(false);
+        } else {
+          setInternalZenMode(false);
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isZenMode]);
+  }, [isZenMode, onZenModeChange]);
 
   const themeClass = getReaderThemeClass(appearance.theme);
 
