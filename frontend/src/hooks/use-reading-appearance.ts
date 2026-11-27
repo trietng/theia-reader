@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookshelfService, ConfigService } from "../../bindings/theia/internal/service";
+import {
+  BookshelfService,
+  ConfigService,
+  type CustomFontFamily,
+} from "../../bindings/theia/internal/service";
 import type {
+  BuiltInFontFamily,
   FontFamily,
   LayoutFlow,
   ReaderTheme,
   ReadingAppearanceValue,
 } from "../components/reading-appearance-controls.component";
+import {
+  findCustomFontFamily,
+  getCustomFontStack,
+  isCustomFontFamily,
+} from "./use-custom-fonts";
 
 export const DEFAULT_READING_APPEARANCE: ReadingAppearanceValue = {
   theme: "parchment",
@@ -16,14 +26,24 @@ export const DEFAULT_READING_APPEARANCE: ReadingAppearanceValue = {
   layoutFlow: "paginated",
 };
 
-const FONT_STACK_MAP: Record<FontFamily, string> = {
+const FONT_STACK_MAP: Record<BuiltInFontFamily, string> = {
   Literata: `'Literata', Georgia, serif`,
   "Hanken Grotesk": `'Hanken Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`,
   Georgia: `Georgia, 'Times New Roman', serif`,
   serif: `serif`,
 };
 
-export function getFontStack(fontFamily: FontFamily): string {
+export function getFontStack(
+  fontFamily: FontFamily,
+  customFonts: CustomFontFamily[] = [],
+): string {
+  if (isCustomFontFamily(fontFamily)) {
+    const customFam = findCustomFontFamily(fontFamily, customFonts);
+    if (customFam) {
+      return getCustomFontStack(customFam);
+    }
+    return FONT_STACK_MAP.Literata;
+  }
   return FONT_STACK_MAP[fontFamily] ?? FONT_STACK_MAP.Literata;
 }
 
@@ -50,7 +70,8 @@ export function normalizeReadingAppearance(
     raw?.fontFamily === "Literata" ||
     raw?.fontFamily === "Hanken Grotesk" ||
     raw?.fontFamily === "Georgia" ||
-    raw?.fontFamily === "serif"
+    raw?.fontFamily === "serif" ||
+    isCustomFontFamily(raw?.fontFamily)
       ? raw.fontFamily
       : "Literata";
 

@@ -28,6 +28,7 @@ import {
   getFontStack,
   useReadingAppearance,
 } from "../hooks/use-reading-appearance";
+import { useCustomFonts } from "../hooks/use-custom-fonts";
 import { splitBlocksToTTSSegments, useReaderTTS, type TTSSegment } from "../hooks/use-reader-tts";
 import { useTranslationStatus } from "../hooks/use-translation-status";
 import { useTTSStatus } from "../hooks/use-tts-status";
@@ -135,6 +136,7 @@ export function OnlineNovelReader({
   // TOC filter & reading appearance (layout locked to scrolled for online novels)
   const [tocFilter, setTocFilter] = useState("");
   const { appearance, setAppearance } = useReadingAppearance(book.id, "scrolled", "scrolled");
+  const { customFonts } = useCustomFonts();
   const appearanceRef = useRef(appearance);
   appearanceRef.current = appearance;
   const webSearchEngine = useWebSearchEngine(translationRefreshKey);
@@ -1053,7 +1055,7 @@ export function OnlineNovelReader({
     [readerTTS, ttsStatus?.config],
   );
 
-  const resolvedFontStack = getFontStack(appearance.fontFamily);
+  const resolvedFontStack = getFontStack(appearance.fontFamily, customFonts);
   const themeClass = getReaderThemeClass(appearance.theme);
 
   const progressPct =

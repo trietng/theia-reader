@@ -4,6 +4,7 @@
 import * as BookshelfService from "./bookshelfservice.js";
 import * as ConfigService from "./configservice.js";
 import * as DictionaryService from "./dictionaryservice.js";
+import * as FontService from "./fontservice.js";
 import * as LLMRuntimeService from "./llmruntimeservice.js";
 import * as OnlineSourcesService from "./onlinesourcesservice.js";
 import * as TTSService from "./ttsservice.js";
@@ -12,6 +13,7 @@ export {
     BookshelfService,
     ConfigService,
     DictionaryService,
+    FontService,
     LLMRuntimeService,
     OnlineSourcesService,
     TTSService,
@@ -26,11 +28,15 @@ export type {
     ChapterTranslationResult,
     ClearStubbedChaptersResult,
     ConfigData,
+    CustomFontFace,
+    CustomFontFamily,
     CustomModelValidationResult,
     DictionaryDefinition,
     DictionaryLookupResponse,
     DictionaryPartOfSpeech,
     DictionaryWordResult,
+    FontImportItemResult,
+    FontImportResult,
     Highlight,
     ImportOnlineNovelRequest,
     LLMConfig,

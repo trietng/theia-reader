@@ -99,6 +99,64 @@ export interface ConfigData {
 }
 
 /**
+ * CustomFontFace describes a single managed .ttf or .otf file belonging to a CustomFontFamily.
+ */
+export interface CustomFontFace {
+    "id": string;
+    "fileName": string;
+    "origName": string;
+
+    /**
+     * "truetype" | "opentype"
+     */
+    "format": string;
+
+    /**
+     * e.g. "400", "700", or "100 900" for variable fonts
+     */
+    "weight": string;
+
+    /**
+     * "normal" | "italic"
+     */
+    "style": string;
+    "sizeBytes": number;
+    "sha256": string;
+
+    /**
+     * "/custom-fonts/<fileName>"
+     */
+    "url": string;
+}
+
+/**
+ * CustomFontFamily groups one or more faces (e.g. Regular, Italic, Bold) under a single selectable typeface.
+ */
+export interface CustomFontFamily {
+    /**
+     * referenced in ReadingAppearance as "custom:<id>"
+     */
+    "id": string;
+
+    /**
+     * Human-readable display name
+     */
+    "name": string;
+
+    /**
+     * Safe CSS font-family identifier ("TheiaCustom_<id>")
+     */
+    "cssFamily": string;
+
+    /**
+     * "serif" | "sans-serif" | "monospace"
+     */
+    "category": string;
+    "faces": CustomFontFace[] | null;
+    "createdAt": number;
+}
+
+/**
  * CustomModelValidationResult reports the result of checking a user-supplied .gguf file path.
  */
 export interface CustomModelValidationResult {
@@ -146,6 +204,31 @@ export interface DictionaryWordResult {
     "wiktionaryUrl": string;
     "entries": DictionaryPartOfSpeech[] | null;
     "error": string;
+}
+
+/**
+ * FontImportItemResult describes the outcome of importing a single font file path.
+ */
+export interface FontImportItemResult {
+    "sourcePath": string;
+    "fileName": string;
+    "familyId": string;
+    "familyName": string;
+    "imported": boolean;
+    "skipped": boolean;
+    "reason": string;
+    "error": string;
+}
+
+/**
+ * FontImportResult aggregates the outcomes of a multi-file custom font import.
+ */
+export interface FontImportResult {
+    "importedCount": number;
+    "skippedCount": number;
+    "failedCount": number;
+    "items": FontImportItemResult[] | null;
+    "families": CustomFontFamily[] | null;
 }
 
 /**

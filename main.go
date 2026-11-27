@@ -94,6 +94,11 @@ func main() {
 
 	dictionaryService := service.NewDictionaryService(kvStore)
 
+	fontService, err := service.NewFontServiceWithConfig(configService)
+	if err != nil {
+		fatal("failed to initialize font service", err)
+	}
+
 	initialLevel := logging.ParseLevel(cfg.LogLevel)
 	logService := wailslog.NewWithConfig(&wailslog.Config{
 		Logger:   frontendLogger,
@@ -136,10 +141,12 @@ func main() {
 			application.NewService(translationService),
 			application.NewService(ttsService),
 			application.NewService(dictionaryService),
+			application.NewService(fontService),
 			application.NewService(logService),
 		},
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
+			Handler:    application.AssetFileServerFS(assets),
+			Middleware: service.CustomFontsMiddleware(fontService),
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
@@ -150,6 +157,9 @@ func main() {
 		app.Event.Emit(name, data)
 	})
 	service.AttachTranslationEventEmitter(translationService, func(name string, data any) {
+		app.Event.Emit(name, data)
+	})
+	service.AttachFontEventEmitter(fontService, func(name string, data any) {
 		app.Event.Emit(name, data)
 	})
 

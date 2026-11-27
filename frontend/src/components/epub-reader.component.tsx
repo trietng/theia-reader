@@ -46,6 +46,7 @@ import {
   getFontStack,
   useReadingAppearance,
 } from "../hooks/use-reading-appearance";
+import { buildCustomFontFaceCSS, useCustomFonts } from "../hooks/use-custom-fonts";
 import { splitBlocksToTTSSegments, useReaderTTS, type TTSSegment } from "../hooks/use-reader-tts";
 import { useTranslationStatus } from "../hooks/use-translation-status";
 import { useTTSStatus } from "../hooks/use-tts-status";
@@ -241,6 +242,9 @@ export function EpubReader({
   const { appearance, setAppearance } = useReadingAppearance(book?.id, "paginated");
   const appearanceRef = useRef(appearance);
   appearanceRef.current = appearance;
+  const { customFonts } = useCustomFonts();
+  const customFontsRef = useRef(customFonts);
+  customFontsRef.current = customFonts;
 
   // EPUB-specific UI state
   const [isDraggingOver, setIsDraggingOver] = useState(false);
@@ -833,7 +837,9 @@ export function EpubReader({
       }
 
       const origin = window.location.origin;
-      const resolvedFontFamily = getFontStack(currentFont);
+      const activeCustomFonts = customFontsRef.current;
+      const resolvedFontFamily = getFontStack(currentFont, activeCustomFonts);
+      const customFontFaceCSS = buildCustomFontFaceCSS(currentFont, activeCustomFonts, origin);
       const bodyPadding = layoutFlow === "scrolled" ? "2.5rem 0" : "0";
 
       return `
@@ -866,6 +872,7 @@ export function EpubReader({
         font-display: swap;
         src: url('${origin}/fonts/Literata-Italic-VariableFont_opsz,wght.ttf') format('truetype');
       }
+      ${customFontFaceCSS}
       html {
         color-scheme: ${currentTheme === "night" ? "dark" : "light"};
         --theme-bg-color: ${paperBg};
@@ -973,7 +980,7 @@ export function EpubReader({
       window.cancelAnimationFrame(rafId);
       observer?.disconnect();
     };
-  }, [appearance, generateReaderStyles, isBookLoaded]);
+  }, [appearance, customFonts, generateReaderStyles, isBookLoaded]);
 
   // Open an EPUB file (File, Blob, or URL)
   const loadEpub = useCallback(

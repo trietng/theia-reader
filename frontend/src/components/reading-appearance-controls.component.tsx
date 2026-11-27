@@ -1,11 +1,21 @@
 import { Slider } from "@base-ui/react/slider";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
+import { LoaderCircleIcon, PlusIcon } from "lucide-react";
+import { useState } from "react";
+import {
+  findCustomFontFamily,
+  getCustomFontStack,
+  isCustomFontFamily,
+  toCustomFontValue,
+  useCustomFonts,
+} from "../hooks/use-custom-fonts";
 import styles from "./reading-appearance-controls.module.css";
 
 export type ReaderTheme = "parchment" | "crisp" | "sepia" | "night";
 export type LayoutFlow = "paginated" | "scrolled";
-export type FontFamily = "Literata" | "Hanken Grotesk" | "Georgia" | "serif";
+export type BuiltInFontFamily = "Literata" | "Hanken Grotesk" | "Georgia" | "serif";
+export type FontFamily = BuiltInFontFamily | `custom:${string}`;
 
 export interface ReadingAppearanceValue {
   theme: ReaderTheme;
@@ -22,7 +32,7 @@ export interface ReadingAppearanceControlsProps {
   lockedLayoutFlow?: LayoutFlow;
 }
 
-const FONT_OPTIONS: Array<{ value: FontFamily; label: string; styleFont: string }> = [
+const FONT_OPTIONS: Array<{ value: BuiltInFontFamily; label: string; styleFont: string }> = [
   { value: "Literata", label: "Literata", styleFont: "Literata, serif" },
   { value: "Hanken Grotesk", label: "Hanken Sans", styleFont: "Hanken Grotesk, sans-serif" },
   { value: "Georgia", label: "Georgia", styleFont: "Georgia, serif" },
@@ -41,17 +51,59 @@ export function ReadingAppearanceControls({
   onChange,
   lockedLayoutFlow,
 }: ReadingAppearanceControlsProps) {
+  const { customFonts, isImporting, importFonts } = useCustomFonts();
+  const [importError, setImportError] = useState("");
   const effectiveLayoutFlow = lockedLayoutFlow ?? value.layoutFlow;
+
+  const effectiveFontFamily: FontFamily =
+    isCustomFontFamily(value.fontFamily) && !findCustomFontFamily(value.fontFamily, customFonts)
+      ? "Literata"
+      : value.fontFamily;
+
+  const handleQuickAddFont = async () => {
+    setImportError("");
+    try {
+      const res = await importFonts();
+      if (!res) return;
+      const firstImported = res.items?.find((item) => item.imported && item.familyId);
+      if (firstImported?.familyId) {
+        onChange({ ...value, fontFamily: toCustomFontValue(firstImported.familyId) });
+      } else if (res.failedCount > 0) {
+        const firstErr = res.items?.find((item) => item.error)?.error;
+        setImportError(firstErr || "Could not import selected font file.");
+      }
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   return (
     <div>
       {/* Typeface Selection */}
       <div className={styles.Section}>
-        <span className={styles.SectionLabel}>Typeface</span>
+        <div className={styles.SectionHeaderRow}>
+          <span className={styles.SectionLabel}>Typeface</span>
+          <button
+            type="button"
+            className={styles.AddFontBtn}
+            onClick={() => void handleQuickAddFont()}
+            disabled={isImporting}
+            title="Import local .ttf or .otf font files"
+          >
+            {isImporting ? (
+              <LoaderCircleIcon size={11} className="theia-spin" />
+            ) : (
+              <PlusIcon size={11} />
+            )}
+            <span>{isImporting ? "Importing…" : "Add Font"}</span>
+          </button>
+        </div>
+
         <ToggleGroup
-          className={styles.ButtonGroup}
-          value={[value.fontFamily]}
+          className={`${styles.ButtonGroup} ${customFonts.length > 4 ? styles.FontGridScrollable : ""}`}
+          value={[effectiveFontFamily]}
           onValueChange={(vals) => {
-            const next = vals.find((v) => v !== value.fontFamily) ?? vals[0];
+            const next = vals.find((v) => v !== effectiveFontFamily) ?? vals[0];
             if (next) {
               onChange({ ...value, fontFamily: next as FontFamily });
             }
@@ -67,7 +119,23 @@ export function ReadingAppearanceControls({
               {opt.label}
             </Toggle>
           ))}
+          {customFonts.map((fam) => {
+            const fontVal = toCustomFontValue(fam.id);
+            return (
+              <Toggle
+                key={fontVal}
+                value={fontVal}
+                className={`${styles.ChoiceButton} ${styles.CustomFontButton}`}
+                style={{ fontFamily: getCustomFontStack(fam) }}
+                title={`${fam.name} (Custom font)`}
+              >
+                {fam.name}
+              </Toggle>
+            );
+          })}
         </ToggleGroup>
+
+        {importError && <p className={styles.InlineError}>{importError}</p>}
       </div>
 
       {/* Font Size Slider */}

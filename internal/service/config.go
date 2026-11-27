@@ -47,7 +47,9 @@ func NormalizeReadingAppearance(a ReadingAppearance) ReadingAppearance {
 	switch a.FontFamily {
 	case "Literata", "Hanken Grotesk", "Georgia", "serif":
 	default:
-		a.FontFamily = def.FontFamily
+		if !IsValidCustomFontID(a.FontFamily) {
+			a.FontFamily = def.FontFamily
+		}
 	}
 
 	if a.FontSize == 0 {

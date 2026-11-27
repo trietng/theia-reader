@@ -69,6 +69,21 @@ func TestConfigService_ReadingAppearancePersistence(t *testing.T) {
 	if norm.Theme != "parchment" || norm.FontFamily != "Literata" || norm.FontSize != 28 || norm.LineHeight != 1.65 || norm.LayoutFlow != "paginated" {
 		t.Errorf("unexpected normalized appearance: %+v", norm)
 	}
+
+	// Verify valid custom font IDs ("custom:<id>") are preserved by normalization
+	if err := reopened.SetReadingAppearance(ReadingAppearance{
+		Theme:       "sepia",
+		FontFamily:  "custom:bookerly",
+		FontSize:    20,
+		LineHeight:  1.65,
+		IsJustified: true,
+		LayoutFlow:  "paginated",
+	}); err != nil {
+		t.Fatalf("failed to set custom font appearance: %v", err)
+	}
+	if gotFont := reopened.GetConfigData().ReadingAppearance.FontFamily; gotFont != "custom:bookerly" {
+		t.Errorf("expected custom font id 'custom:bookerly' to be preserved, got %q", gotFont)
+	}
 }
 
 func TestConfigService_BrowserExecutablePathPersistence(t *testing.T) {

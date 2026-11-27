@@ -4,22 +4,26 @@ import {
   AlertCircleIcon,
   BookOpenIcon,
   CheckCircle2Icon,
+  CheckIcon,
   CpuIcon,
   DownloadIcon,
   FolderOpenIcon,
   GlobeIcon,
   HardDriveIcon,
   LoaderCircleIcon,
+  PencilIcon,
   PlusIcon,
   RotateCcwIcon,
   SlidersHorizontalIcon,
   SquareIcon,
   Trash2Icon,
+  XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookshelfService,
   ConfigService,
+  FontService,
   LLMRuntimeService,
   OnlineSourcesService,
   TranslationService,
@@ -35,6 +39,12 @@ import {
   type TTSConfig,
   type TTSStatusResult,
 } from "../../bindings/theia/internal/service";
+import {
+  formatFontFaceBadge,
+  getCustomFontStack,
+  toCustomFontValue,
+  useCustomFonts,
+} from "../hooks/use-custom-fonts";
 import {
   DEFAULT_READING_APPEARANCE,
   normalizeReadingAppearance,
@@ -117,10 +127,23 @@ export function SettingsDialog({
     dbPath: "",
     booksDir: "",
     coversDir: "",
+    fontsDir: "",
     lnreaderDir: "",
     llmDir: "",
     logsDir: "",
   });
+  const {
+    customFonts,
+    isImporting: isImportingFonts,
+    importFonts,
+    renameFontFamily,
+    deleteFontFamily,
+  } = useCustomFonts();
+  const [fontStatusMessage, setFontStatusMessage] = useState("");
+  const [fontError, setFontError] = useState("");
+  const [editingFontId, setEditingFontId] = useState<string | null>(null);
+  const [editingFontName, setEditingFontName] = useState("");
+  const [busyFontId, setBusyFontId] = useState<string | null>(null);
   const [nodeCheck, setNodeCheck] = useState<NodeCheckResult | null>(null);
   const [isCheckingNode, setIsCheckingNode] = useState(false);
   const [cliCheck, setCliCheck] = useState<LNReaderCLICheckResult | null>(null);
@@ -329,10 +352,11 @@ export function SettingsDialog({
       BookshelfService.GetDBPath(),
       BookshelfService.GetBooksDir(),
       BookshelfService.GetCoversDir(),
+      FontService.GetFontsDir(),
       OnlineSourcesService.GetLNReaderDir(),
       LLMRuntimeService.GetLLMDir(),
     ])
-      .then(([cfg, configFile, logsDir, dbPath, booksDir, coversDir, lnreaderDir, llmDir]) => {
+      .then(([cfg, configFile, logsDir, dbPath, booksDir, coversDir, fontsDir, lnreaderDir, llmDir]) => {
         if (cancelled) return;
         setConfigVersion(cfg.version || "");
         if (cfg.readingAppearance) {
@@ -340,7 +364,10 @@ export function SettingsDialog({
         }
         setWebSearchEngine(normalizeWebSearchEngine(cfg.webSearchEngine));
         setLogLevel(normalizeLogLevel(cfg.logLevel));
-        setPaths({ configFile, dbPath, booksDir, coversDir, lnreaderDir, llmDir, logsDir });
+        setPaths({ configFile, dbPath, booksDir, coversDir, fontsDir, lnreaderDir, llmDir, logsDir });
+        setFontStatusMessage("");
+        setFontError("");
+        setEditingFontId(null);
         const nextBrowserPath = cfg.browserExecutablePath ?? "";
         setBrowserExecutablePath(nextBrowserPath);
         setSavedBrowserPath(nextBrowserPath);
@@ -364,6 +391,73 @@ export function SettingsDialog({
     ConfigService.SetReadingAppearance(next).catch((err) => {
       logger.warn("settings", "Failed to save default reading appearance", err);
     });
+  };
+
+  const handleImportCustomFonts = async () => {
+    setFontStatusMessage("");
+    setFontError("");
+    try {
+      const res = await importFonts();
+      if (!res) return;
+      const parts: string[] = [];
+      if (res.importedCount > 0) {
+        parts.push(
+          `Imported ${res.importedCount} font ${res.importedCount === 1 ? "file" : "files"}`,
+        );
+      }
+      if (res.skippedCount > 0) {
+        parts.push(`${res.skippedCount} already imported`);
+      }
+      if (parts.length > 0) {
+        setFontStatusMessage(parts.join(" • "));
+      }
+      if (res.failedCount > 0) {
+        const firstErr = res.items?.find((item) => item.error);
+        setFontError(
+          firstErr
+            ? `${firstErr.fileName}: ${firstErr.error}`
+            : `${res.failedCount} file(s) could not be imported.`,
+        );
+      }
+    } catch (err) {
+      setFontError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleSaveRenameFont = async (familyId: string) => {
+    const trimmed = editingFontName.trim();
+    if (!trimmed) return;
+    setBusyFontId(familyId);
+    setFontError("");
+    try {
+      await renameFontFamily(familyId, trimmed);
+      setEditingFontId(null);
+      setEditingFontName("");
+    } catch (err) {
+      setFontError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyFontId(null);
+    }
+  };
+
+  const handleDeleteCustomFont = async (familyId: string) => {
+    setBusyFontId(familyId);
+    setFontError("");
+    setFontStatusMessage("");
+    try {
+      await deleteFontFamily(familyId);
+      if (appearance.fontFamily === toCustomFontValue(familyId)) {
+        setAppearance((prev) => ({ ...prev, fontFamily: "Literata" }));
+      }
+      if (editingFontId === familyId) {
+        setEditingFontId(null);
+        setEditingFontName("");
+      }
+    } catch (err) {
+      setFontError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyFontId(null);
+    }
   };
 
   const handleWebSearchEngineChange = (next: WebSearchEngine) => {
@@ -899,6 +993,177 @@ export function SettingsDialog({
                   value={appearance}
                   onChange={handleAppearanceChange}
                 />
+
+                <div className={styles.CustomFontsSection}>
+                  <div className={styles.RuntimeCard}>
+                    <div className={styles.RuntimeCardHeader}>
+                      <div>
+                        <p className={styles.SettingRowTitle}>Custom Fonts (.ttf, .otf)</p>
+                        <p className={styles.SettingRowSub}>
+                          Copied into ~/.theia-reader/fonts and grouped automatically by font family.
+                        </p>
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => void handleImportCustomFonts()}
+                        disabled={isImportingFonts}
+                      >
+                        {isImportingFonts ? (
+                          <LoaderCircleIcon size={12} className="theia-spin" />
+                        ) : (
+                          <PlusIcon size={12} />
+                        )}
+                        <span>{isImportingFonts ? "Importing…" : "Import Fonts"}</span>
+                      </Button>
+                    </div>
+
+                    {fontStatusMessage && (
+                      <p className={styles.RuntimeUpdateText}>{fontStatusMessage}</p>
+                    )}
+                    {fontError && <p className={styles.RuntimeError}>{fontError}</p>}
+
+                    {customFonts.length === 0 ? (
+                      <p className={styles.RuntimeHint}>
+                        No custom fonts installed yet. Select one or more Regular, Italic, or Bold
+                        .ttf / .otf files to add a typeface.
+                      </p>
+                    ) : (
+                      <div className={styles.CustomFontList}>
+                        {customFonts.map((fam) => {
+                          const fontVal = toCustomFontValue(fam.id);
+                          const isDefault = appearance.fontFamily === fontVal;
+                          const isEditing = editingFontId === fam.id;
+                          const isBusy = busyFontId === fam.id;
+                          const faces = fam.faces ?? [];
+                          const totalSize = faces.reduce((sum, f) => sum + (f.sizeBytes || 0), 0);
+
+                          return (
+                            <div key={fam.id} className={styles.CustomFontItem}>
+                              <div className={styles.CustomFontMain}>
+                                {isEditing ? (
+                                  <div className={styles.FontRenameRow}>
+                                    <input
+                                      type="text"
+                                      className={styles.FontRenameInput}
+                                      value={editingFontName}
+                                      onChange={(e) => setEditingFontName(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                          void handleSaveRenameFont(fam.id);
+                                        } else if (e.key === "Escape") {
+                                          setEditingFontId(null);
+                                          setEditingFontName("");
+                                        }
+                                      }}
+                                      aria-label="Rename custom font family"
+                                      autoFocus
+                                    />
+                                    <Button
+                                      variant="primary"
+                                      size="sm"
+                                      disabled={isBusy || !editingFontName.trim()}
+                                      onClick={() => void handleSaveRenameFont(fam.id)}
+                                    >
+                                      <CheckIcon size={12} />
+                                    </Button>
+                                    <Button
+                                      variant="secondary"
+                                      size="sm"
+                                      disabled={isBusy}
+                                      onClick={() => {
+                                        setEditingFontId(null);
+                                        setEditingFontName("");
+                                      }}
+                                    >
+                                      <XIcon size={12} />
+                                    </Button>
+                                  </div>
+                                ) : (
+                                  <div className={styles.CustomFontTitleRow}>
+                                    <span
+                                      className={styles.CustomFontName}
+                                      style={{ fontFamily: getCustomFontStack(fam) }}
+                                    >
+                                      {fam.name}
+                                    </span>
+                                    {isDefault && (
+                                      <span className={`${styles.StatusPill} ${styles.StatusOk}`}>
+                                        Default
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
+                                <p
+                                  className={styles.CustomFontPreview}
+                                  style={{ fontFamily: getCustomFontStack(fam) }}
+                                >
+                                  The quick brown fox jumps over the lazy dog.
+                                </p>
+
+                                <div className={styles.CustomFontMeta}>
+                                  {faces.map((face) => (
+                                    <span key={face.id} className={styles.FontFaceTag}>
+                                      {formatFontFaceBadge(face.weight, face.style)}
+                                    </span>
+                                  ))}
+                                  {totalSize > 0 && (
+                                    <span className={styles.FontSizeMeta}>
+                                      {formatByteSize(totalSize)}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {!isEditing && (
+                                <div className={styles.CustomFontActions}>
+                                  {!isDefault && (
+                                    <Button
+                                      variant="secondary"
+                                      size="sm"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        handleAppearanceChange({ ...appearance, fontFamily: fontVal })
+                                      }
+                                    >
+                                      Use
+                                    </Button>
+                                  )}
+                                  <Tooltip content="Rename font family">
+                                    <Button
+                                      variant="secondary"
+                                      size="sm"
+                                      disabled={isBusy}
+                                      aria-label={`Rename ${fam.name}`}
+                                      onClick={() => {
+                                        setEditingFontId(fam.id);
+                                        setEditingFontName(fam.name);
+                                      }}
+                                    >
+                                      <PencilIcon size={12} />
+                                    </Button>
+                                  </Tooltip>
+                                  <Tooltip content="Remove custom font">
+                                    <Button
+                                      variant="secondary"
+                                      size="sm"
+                                      disabled={isBusy}
+                                      aria-label={`Delete ${fam.name}`}
+                                      onClick={() => void handleDeleteCustomFont(fam.id)}
+                                    >
+                                      <Trash2Icon size={12} />
+                                    </Button>
+                                  </Tooltip>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </Tabs.Panel>
 
               <Tabs.Panel value="online" className={styles.TabPanel}>
@@ -1873,6 +2138,10 @@ export function SettingsDialog({
                   <div className={styles.PathCard}>
                     <div className={styles.PathLabel}>Cover Thumbnails (.webp)</div>
                     <div className={styles.PathValue}>{paths.coversDir || "—"}</div>
+                  </div>
+                  <div className={styles.PathCard}>
+                    <div className={styles.PathLabel}>Custom Fonts (.ttf, .otf)</div>
+                    <div className={styles.PathValue}>{paths.fontsDir || "—"}</div>
                   </div>
                   <div className={styles.PathCard}>
                     <div className={styles.PathLabel}>Online Sources (@lnreader/cli)</div>

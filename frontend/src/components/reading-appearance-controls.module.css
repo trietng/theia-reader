@@ -48,6 +48,53 @@
   gap: 0.35rem;
 }
 
+.FontGridScrollable {
+  max-height: 156px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.AddFontBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+  border: 1px solid var(--rac-border, rgba(217, 194, 186, 0.6));
+  background: transparent;
+  color: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  opacity: 0.85;
+  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.AddFontBtn:hover:not(:disabled) {
+  opacity: 1;
+  border-color: var(--rac-primary, #8c4a32);
+  color: var(--rac-primary, #8c4a32);
+  background-color: var(--rac-hover, rgba(134, 115, 109, 0.1));
+}
+
+.AddFontBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.CustomFontButton {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.InlineError {
+  margin: 0.35rem 0 0 0;
+  font-size: 0.72rem;
+  color: #b42318;
+  word-break: break-word;
+}
+
 .ChoiceButton {
   padding: 0.45rem 0.65rem;
   border: 1px solid var(--rac-border, rgba(217, 194, 186, 0.6));
