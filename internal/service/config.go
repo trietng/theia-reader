@@ -8,10 +8,11 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"theia/internal/migration"
 )
 
 const (
-	ConfigVersion               = "0.1.0"
+	ConfigVersion               = "0.1.1"
 	DefaultChapterPrefetchCount = 1
 	MaxChapterPrefetchCount     = 5
 )
@@ -267,7 +268,33 @@ type ConfigService struct {
 	configDir        string
 	configFile       string
 	configData       ConfigData
+	migrationReport  migration.Report
 	onLogLevelChange func(level string)
+}
+
+// ConfigMigrationReport returns the migration report captured when ConfigService initialized.
+func ConfigMigrationReport(cs *ConfigService) migration.Report {
+	if cs == nil {
+		return migration.Report{}
+	}
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	return cs.migrationReport
+}
+
+func normalizeConfigData(configData ConfigData) ConfigData {
+	if strings.TrimSpace(configData.Version) == "" {
+		configData.Version = ConfigVersion
+	}
+	configData.ReadingAppearance = NormalizeReadingAppearance(configData.ReadingAppearance)
+	configData.BrowserExecutablePath = strings.TrimSpace(configData.BrowserExecutablePath)
+	configData.ChapterPrefetchCount = NormalizeChapterPrefetchCount(configData.ChapterPrefetchCount)
+	configData.WebSearchEngine = NormalizeWebSearchEngine(configData.WebSearchEngine)
+	configData.LogLevel = NormalizeLogLevel(configData.LogLevel)
+	configData.LLM = NormalizeLLMConfig(configData.LLM)
+	configData.Translation = NormalizeTranslationConfig(configData.Translation)
+	configData.TTS = NormalizeTTSConfig(configData.TTS)
+	return configData
 }
 
 // AttachLogLevelListener registers a callback invoked whenever LogLevel changes in ConfigService.
@@ -308,6 +335,7 @@ func NewConfigServiceWithDir(configDir string) (*ConfigService, error) {
 	}
 
 	configFile := getConfigFile(configDir)
+	createdFresh := false
 	raw, err := os.ReadFile(configFile)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
@@ -329,6 +357,7 @@ func NewConfigServiceWithDir(configDir string) (*ConfigService, error) {
 				return nil, closeErr
 			}
 			raw = encoded
+			createdFresh = true
 		} else if !errors.Is(openErr, os.ErrExist) {
 			return nil, openErr
 		} else {
@@ -339,26 +368,42 @@ func NewConfigServiceWithDir(configDir string) (*ConfigService, error) {
 		}
 	}
 
+	var report migration.Report
+	if !createdFresh {
+		migrator, migInitErr := newConfigMigrator()
+		if migInitErr != nil {
+			return nil, migInitErr
+		}
+		migratedRaw, migReport, migErr := migrator.MigrateFile(
+			configFile,
+			configBackupDir(configDir),
+			validateAndCanonicalizeConfigBytes,
+		)
+		if migErr != nil {
+			return nil, migErr
+		}
+		raw = migratedRaw
+		report = migReport
+	} else {
+		report = migration.Report{
+			FromVersion: ConfigVersion,
+			ToVersion:   ConfigVersion,
+			Applied:     []migration.AppliedStep{},
+			Migrated:    false,
+		}
+	}
+
 	configData := DefaultConfigData()
 	if err := json.Unmarshal(raw, &configData); err != nil {
 		return nil, err
 	}
-	if configData.Version == "" {
-		configData.Version = ConfigVersion
-	}
-	configData.ReadingAppearance = NormalizeReadingAppearance(configData.ReadingAppearance)
-	configData.BrowserExecutablePath = strings.TrimSpace(configData.BrowserExecutablePath)
-	configData.ChapterPrefetchCount = NormalizeChapterPrefetchCount(configData.ChapterPrefetchCount)
-	configData.WebSearchEngine = NormalizeWebSearchEngine(configData.WebSearchEngine)
-	configData.LogLevel = NormalizeLogLevel(configData.LogLevel)
-	configData.LLM = NormalizeLLMConfig(configData.LLM)
-	configData.Translation = NormalizeTranslationConfig(configData.Translation)
-	configData.TTS = NormalizeTTSConfig(configData.TTS)
+	configData = normalizeConfigData(configData)
 
 	return &ConfigService{
-		configDir:  configDir,
-		configFile: configFile,
-		configData: configData,
+		configDir:       configDir,
+		configFile:      configFile,
+		configData:      configData,
+		migrationReport: report,
 	}, nil
 }
 
@@ -384,17 +429,8 @@ func (cs *ConfigService) GetLogsDir() string {
 }
 
 func (cs *ConfigService) writeConfigLocked(configData ConfigData) error {
-	if configData.Version == "" {
-		configData.Version = ConfigVersion
-	}
-	configData.ReadingAppearance = NormalizeReadingAppearance(configData.ReadingAppearance)
-	configData.BrowserExecutablePath = strings.TrimSpace(configData.BrowserExecutablePath)
-	configData.ChapterPrefetchCount = NormalizeChapterPrefetchCount(configData.ChapterPrefetchCount)
-	configData.WebSearchEngine = NormalizeWebSearchEngine(configData.WebSearchEngine)
-	configData.LogLevel = NormalizeLogLevel(configData.LogLevel)
-	configData.LLM = NormalizeLLMConfig(configData.LLM)
-	configData.Translation = NormalizeTranslationConfig(configData.Translation)
-	configData.TTS = NormalizeTTSConfig(configData.TTS)
+	configData.Version = ConfigVersion
+	configData = normalizeConfigData(configData)
 
 	encoded, err := json.MarshalIndent(configData, "", "  ")
 	if err != nil {

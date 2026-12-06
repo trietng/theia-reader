@@ -2180,7 +2180,7 @@ export function SettingsDialog({
 
                 <div className={styles.PathList}>
                   <div className={styles.PathCard}>
-                    <div className={styles.PathLabel}>Configuration ({configVersion || "0.1.0"})</div>
+                    <div className={styles.PathLabel}>Configuration ({configVersion || "0.1.1"})</div>
                     <div className={styles.PathValue}>{paths.configFile || "—"}</div>
                   </div>
                   <div className={styles.PathCard}>

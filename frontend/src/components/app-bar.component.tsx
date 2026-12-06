@@ -297,7 +297,7 @@ export function AppBar({
       onOpenAbout();
       return;
     }
-    let version = "0.1.0";
+    let version = "0.1.1";
     try {
       const cfg = await ConfigService.GetConfigData();
       if (cfg?.version) {

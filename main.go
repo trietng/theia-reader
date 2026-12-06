@@ -56,6 +56,18 @@ func main() {
 		"logLevel", cfg.LogLevel,
 		"logsDir", configService.GetLogsDir(),
 	)
+	if migReport := service.ConfigMigrationReport(configService); migReport.Migrated {
+		stepNames := make([]string, 0, len(migReport.Applied))
+		for _, s := range migReport.Applied {
+			stepNames = append(stepNames, s.Version+":"+s.Name)
+		}
+		appLogger.Info("migrated config.json",
+			"from", migReport.FromVersion,
+			"to", migReport.ToVersion,
+			"steps", stepNames,
+			"backupPath", migReport.BackupPath,
+		)
+	}
 
 	bookshelfService, err := service.NewBookshelfServiceWithConfig(configService)
 	if err != nil {

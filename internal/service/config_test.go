@@ -1,9 +1,12 @@
 package service
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"theia/internal/migration"
 )
 
 func TestConfigService_ReadingAppearancePersistence(t *testing.T) {
@@ -359,5 +362,111 @@ func TestConfigService_ChapterPrefetchCountPersistence(t *testing.T) {
 	}
 	if got := legacyCS.GetConfigData().ChapterPrefetchCount; got != DefaultChapterPrefetchCount {
 		t.Fatalf("expected legacy config ChapterPrefetchCount %d, got %d", DefaultChapterPrefetchCount, got)
+	}
+}
+
+func TestConfigService_MigrationsAndFutureVersionGuard(t *testing.T) {
+	// 1. Fresh config.json is initialized directly at ConfigVersion with no backups folder.
+	freshDir := t.TempDir()
+	freshCS, err := NewConfigServiceWithDir(freshDir)
+	if err != nil {
+		t.Fatalf("fresh NewConfigServiceWithDir failed: %v", err)
+	}
+	if freshCS.GetConfigData().Version != ConfigVersion {
+		t.Fatalf("expected fresh version %q, got %q", ConfigVersion, freshCS.GetConfigData().Version)
+	}
+	if rep := ConfigMigrationReport(freshCS); rep.Migrated {
+		t.Fatalf("expected fresh config Migrated=false, got %+v", rep)
+	}
+	if _, statErr := os.Stat(configBackupDir(freshDir)); !os.IsNotExist(statErr) {
+		t.Fatalf("expected no backups dir for fresh config")
+	}
+
+	// 2. Existing 0.1.0 config skips 0.1.0, applies only 0.1.1 (add-chapter-prefetch-count),
+	// writes backup in backups/, preserves darkMode, adds chapterPrefetchCount=1, and stamps 0.1.1.
+	v010Dir := t.TempDir()
+	orig010 := `{"version":"0.1.0","darkMode":true}`
+	if err := os.WriteFile(filepath.Join(v010Dir, "config.json"), []byte(orig010), 0644); err != nil {
+		t.Fatalf("write 0.1.0 config failed: %v", err)
+	}
+	cs010, err := NewConfigServiceWithDir(v010Dir)
+	if err != nil {
+		t.Fatalf("migrate 0.1.0 failed: %v", err)
+	}
+	rep010 := ConfigMigrationReport(cs010)
+	if !rep010.Migrated || rep010.FromVersion != "0.1.0" || rep010.ToVersion != "0.1.1" {
+		t.Fatalf("unexpected 0.1.0 migration report: %+v", rep010)
+	}
+	if len(rep010.Applied) != 1 || rep010.Applied[0].Version != "0.1.1" || rep010.Applied[0].Name != "add-chapter-prefetch-count" {
+		t.Fatalf("expected only 0.1.1 step applied, got %+v", rep010.Applied)
+	}
+	if rep010.BackupPath == "" || !strings.HasPrefix(filepath.Base(rep010.BackupPath), "config.v0.1.0-") {
+		t.Fatalf("unexpected backup path: %q", rep010.BackupPath)
+	}
+	bakBytes, err := os.ReadFile(rep010.BackupPath)
+	if err != nil || string(bakBytes) != orig010 {
+		t.Fatalf("backup content mismatch: err=%v got=%q", err, string(bakBytes))
+	}
+	cfg010 := cs010.GetConfigData()
+	if cfg010.Version != "0.1.1" || !cfg010.DarkMode || cfg010.ChapterPrefetchCount != 1 {
+		t.Fatalf("unexpected migrated 0.1.0 config: %+v", cfg010)
+	}
+
+	// Reopening migrated 0.1.1 config is a no-op with no second backup.
+	cs010Reopen, err := NewConfigServiceWithDir(v010Dir)
+	if err != nil {
+		t.Fatalf("reopen 0.1.1 failed: %v", err)
+	}
+	if rep := ConfigMigrationReport(cs010Reopen); rep.Migrated {
+		t.Fatalf("expected no-op reopen, got %+v", rep)
+	}
+	baks, _ := os.ReadDir(configBackupDir(v010Dir))
+	if len(baks) != 1 {
+		t.Fatalf("expected 1 backup file after reopen, got %d", len(baks))
+	}
+
+	// 3. Explicit chapterPrefetchCount: 0 in 0.1.0 config is preserved across 0.1.1 migration.
+	v010ZeroDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(v010ZeroDir, "config.json"), []byte(`{"version":"0.1.0","chapterPrefetchCount":0}`), 0644); err != nil {
+		t.Fatalf("write failed: %v", err)
+	}
+	csZero, err := NewConfigServiceWithDir(v010ZeroDir)
+	if err != nil {
+		t.Fatalf("migrate 0.1.0 with 0 failed: %v", err)
+	}
+	if got := csZero.GetConfigData().ChapterPrefetchCount; got != 0 {
+		t.Fatalf("expected explicit chapterPrefetchCount 0 preserved, got %d", got)
+	}
+
+	// 4. Unversioned legacy config (0.0.0) runs both 0.1.0 and 0.1.1 steps.
+	v000Dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(v000Dir, "config.json"), []byte(`{"darkMode":true,"logLevel":"warning"}`), 0644); err != nil {
+		t.Fatalf("write unversioned config failed: %v", err)
+	}
+	cs000, err := NewConfigServiceWithDir(v000Dir)
+	if err != nil {
+		t.Fatalf("migrate unversioned config failed: %v", err)
+	}
+	rep000 := ConfigMigrationReport(cs000)
+	if !rep000.Migrated || rep000.FromVersion != "0.0.0" || len(rep000.Applied) != 2 ||
+		rep000.Applied[0].Version != "0.1.0" || rep000.Applied[1].Version != "0.1.1" {
+		t.Fatalf("unexpected 0.0.0 migration report: %+v", rep000)
+	}
+	if cfg000 := cs000.GetConfigData(); cfg000.LogLevel != "warn" || cfg000.ChapterPrefetchCount != 1 || cfg000.Version != "0.1.1" {
+		t.Fatalf("unexpected migrated 0.0.0 config: %+v", cfg000)
+	}
+
+	// 5. Future version fails startup with ErrNewerVersion and does not touch config.json.
+	futureDir := t.TempDir()
+	futurePath := filepath.Join(futureDir, "config.json")
+	futureRaw := `{"version":"9.9.9","darkMode":true}`
+	if err := os.WriteFile(futurePath, []byte(futureRaw), 0644); err != nil {
+		t.Fatalf("write future config failed: %v", err)
+	}
+	if _, err := NewConfigServiceWithDir(futureDir); !errors.Is(err, migration.ErrNewerVersion) {
+		t.Fatalf("expected ErrNewerVersion for 9.9.9 config, got %v", err)
+	}
+	if after, _ := os.ReadFile(futurePath); string(after) != futureRaw {
+		t.Fatalf("expected future config untouched on disk")
 	}
 }
