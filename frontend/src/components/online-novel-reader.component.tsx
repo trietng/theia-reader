@@ -13,7 +13,7 @@ import {
   Trash2Icon,
   XIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ConfigService,
   OnlineSourcesService,
@@ -577,9 +577,6 @@ export function OnlineNovelReader({
         }
 
         setChapterData(res);
-        if (paperRef.current) {
-          paperRef.current.scrollTop = 0;
-        }
 
         // Refresh playlist stats/badges cleanly
         OnlineSourcesService.GetOnlineNovelPlaylist(book.id)
@@ -612,6 +609,15 @@ export function OnlineNovelReader({
     },
     [book.id, chapters, chapterData?.path],
   );
+
+  // Reset scroll position to the top after each loaded chapter commits to the DOM.
+  useLayoutEffect(() => {
+    if (!chapterData) return;
+    if (paperRef.current) {
+      paperRef.current.scrollTop = 0;
+      paperRef.current.scrollLeft = 0;
+    }
+  }, [chapterData]);
 
   // Load playlist on mount or when book changes
   useEffect(() => {
@@ -1717,6 +1723,7 @@ export function OnlineNovelReader({
         </div>
       ) : chapterData ? (
         <div
+          key={`paper::${book.id}::${chapterData.path}`}
           ref={paperRef}
           className={styles.BookPaperContainer}
           onContextMenu={handleProseContextMenu}
