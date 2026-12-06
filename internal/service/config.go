@@ -10,7 +10,11 @@ import (
 	"sync"
 )
 
-const ConfigVersion = "0.1.0"
+const (
+	ConfigVersion               = "0.1.0"
+	DefaultChapterPrefetchCount = 1
+	MaxChapterPrefetchCount     = 5
+)
 
 // ReadingAppearance holds typography and visual theme settings for the EPUB reader.
 type ReadingAppearance struct {
@@ -216,6 +220,18 @@ func NormalizeLogLevel(level string) string {
 	}
 }
 
+// NormalizeChapterPrefetchCount clamps online chapter pre-fetch lookahead to [0, MaxChapterPrefetchCount].
+// 0 explicitly disables background pre-fetching.
+func NormalizeChapterPrefetchCount(count int) int {
+	if count < 0 {
+		return 0
+	}
+	if count > MaxChapterPrefetchCount {
+		return MaxChapterPrefetchCount
+	}
+	return count
+}
+
 // ConfigData represents persisted application configuration stored in config.json.
 type ConfigData struct {
 	Version               string            `json:"version"`
@@ -223,6 +239,7 @@ type ConfigData struct {
 	LogLevel              string            `json:"logLevel"`
 	ReadingAppearance     ReadingAppearance `json:"readingAppearance"`
 	BrowserExecutablePath string            `json:"browserExecutablePath"`
+	ChapterPrefetchCount  int               `json:"chapterPrefetchCount"`
 	WebSearchEngine       string            `json:"webSearchEngine"`
 	LLM                   LLMConfig         `json:"llm"`
 	Translation           TranslationConfig `json:"translation"`
@@ -232,14 +249,15 @@ type ConfigData struct {
 // DefaultConfigData returns the default application configuration.
 func DefaultConfigData() ConfigData {
 	return ConfigData{
-		Version:           ConfigVersion,
-		DarkMode:          false,
-		LogLevel:          "info",
-		ReadingAppearance: DefaultReadingAppearance(),
-		WebSearchEngine:   "google",
-		LLM:               DefaultLLMConfig(),
-		Translation:       DefaultTranslationConfig(),
-		TTS:               DefaultTTSConfig(),
+		Version:              ConfigVersion,
+		DarkMode:             false,
+		LogLevel:             "info",
+		ReadingAppearance:    DefaultReadingAppearance(),
+		ChapterPrefetchCount: DefaultChapterPrefetchCount,
+		WebSearchEngine:      "google",
+		LLM:                  DefaultLLMConfig(),
+		Translation:          DefaultTranslationConfig(),
+		TTS:                  DefaultTTSConfig(),
 	}
 }
 
@@ -330,6 +348,7 @@ func NewConfigServiceWithDir(configDir string) (*ConfigService, error) {
 	}
 	configData.ReadingAppearance = NormalizeReadingAppearance(configData.ReadingAppearance)
 	configData.BrowserExecutablePath = strings.TrimSpace(configData.BrowserExecutablePath)
+	configData.ChapterPrefetchCount = NormalizeChapterPrefetchCount(configData.ChapterPrefetchCount)
 	configData.WebSearchEngine = NormalizeWebSearchEngine(configData.WebSearchEngine)
 	configData.LogLevel = NormalizeLogLevel(configData.LogLevel)
 	configData.LLM = NormalizeLLMConfig(configData.LLM)
@@ -370,6 +389,7 @@ func (cs *ConfigService) writeConfigLocked(configData ConfigData) error {
 	}
 	configData.ReadingAppearance = NormalizeReadingAppearance(configData.ReadingAppearance)
 	configData.BrowserExecutablePath = strings.TrimSpace(configData.BrowserExecutablePath)
+	configData.ChapterPrefetchCount = NormalizeChapterPrefetchCount(configData.ChapterPrefetchCount)
 	configData.WebSearchEngine = NormalizeWebSearchEngine(configData.WebSearchEngine)
 	configData.LogLevel = NormalizeLogLevel(configData.LogLevel)
 	configData.LLM = NormalizeLLMConfig(configData.LLM)
@@ -442,6 +462,15 @@ func (cs *ConfigService) SetBrowserExecutablePath(path string) error {
 	defer cs.mu.Unlock()
 	next := cs.configData
 	next.BrowserExecutablePath = strings.TrimSpace(path)
+	return cs.writeConfigLocked(next)
+}
+
+// SetChapterPrefetchCount updates only the ChapterPrefetchCount setting in config.json.
+func (cs *ConfigService) SetChapterPrefetchCount(count int) error {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	next := cs.configData
+	next.ChapterPrefetchCount = NormalizeChapterPrefetchCount(count)
 	return cs.writeConfigLocked(next)
 }
 

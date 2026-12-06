@@ -46,6 +46,14 @@ export function CacheOnlineChaptersBatch(bookID: string, chapterPaths: string[] 
 }
 
 /**
+ * CancelOnlinePrefetch cancels any active background pre-fetch worker for bookID.
+ * Chapters already promoted to foreground reads are left to complete undisturbed.
+ */
+export function CancelOnlinePrefetch(bookID: string): $CancellablePromise<void> {
+    return $Call.ByID(2919237250, bookID);
+}
+
+/**
  * CheckLNReaderCLI checks whether both @lnreader/cli and @lnreader/cli-browser are installed inside ~/.theia-reader/lnreader.
  */
 export function CheckLNReaderCLI(): $CancellablePromise<$models.LNReaderCLICheckResult> {
@@ -72,6 +80,13 @@ export function CheckNode(): $CancellablePromise<$models.NodeCheckResult> {
  */
 export function ClearCachedStubbedChapters(bookID: string): $CancellablePromise<$models.ClearStubbedChaptersResult> {
     return $Call.ByID(4104558236, bookID);
+}
+
+/**
+ * Close cancels all active background chapter pre-fetch jobs and waits for them to exit.
+ */
+export function Close(): $CancellablePromise<void> {
+    return $Call.ByID(3801719736);
 }
 
 /**
@@ -188,6 +203,14 @@ export function ListOnlinePluginRepos(): $CancellablePromise<string[] | null> {
  */
 export function ListOnlinePlugins(refresh: boolean): $CancellablePromise<$models.OnlinePlugin[] | null> {
     return $Call.ByID(556673325, refresh);
+}
+
+/**
+ * PrefetchOnlineChapters schedules silent background caching of the next N chapters after
+ * activeChapterPath, where N is read from ConfigService.ChapterPrefetchCount (default 1, 0 = off).
+ */
+export function PrefetchOnlineChapters(bookID: string, activeChapterPath: string): $CancellablePromise<void> {
+    return $Call.ByID(2478401038, bookID, activeChapterPath);
 }
 
 /**

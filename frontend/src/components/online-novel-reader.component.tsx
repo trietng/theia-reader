@@ -619,6 +619,96 @@ export function OnlineNovelReader({
     }
   }, [chapterData]);
 
+  // Sync live CACHED / STUBBED badges and stats when background chapter pre-fetch finishes
+  useEffect(() => {
+    let unsub: (() => void) | undefined;
+    try {
+      unsub = Events.On("online:chapter-cached", (ev) => {
+        const raw = Array.isArray(ev?.data) ? ev.data[0] : ev?.data;
+        if (!raw || typeof raw !== "object") return;
+        const p = raw as {
+          bookId: string;
+          chapterPath: string;
+          name: string;
+          cached: boolean;
+          stubbed: boolean;
+          cachedAt: number;
+          cachedCount: number;
+          stubbedCount: number;
+          cachedStubbedCount: number;
+        };
+        if (p.bookId !== book.id || !p.chapterPath) return;
+        setPlaylist((prev) => {
+          if (!prev || prev.bookId !== book.id) return prev;
+          const list = prev.chapters ?? [];
+          const idx = list.findIndex((c) => c.path === p.chapterPath);
+          if (idx < 0) return prev;
+          const nextChapters = list.slice();
+          nextChapters[idx] = {
+            ...nextChapters[idx],
+            name: p.name || nextChapters[idx].name,
+            cached: p.cached,
+            stubbed: p.stubbed,
+            cachedAt: p.cachedAt,
+          };
+          return {
+            ...prev,
+            chapters: nextChapters,
+            cachedCount: p.cachedCount,
+            stubbedCount: p.stubbedCount,
+            cachedStubbedCount: p.cachedStubbedCount,
+          };
+        });
+      });
+    } catch {
+      // ignore outside Wails runtime
+    }
+    return () => {
+      unsub?.();
+    };
+  }, [book.id]);
+
+  // Debounced background pre-fetch for upcoming chapters while reading
+  useEffect(() => {
+    if (
+      !activeChapterPath ||
+      !chapterData ||
+      chapterData.path !== activeChapterPath ||
+      isLoadingChapter ||
+      Boolean(chapterError) ||
+      Boolean(batchProgress?.active) ||
+      isRefreshingPlaylist ||
+      isAuthenticating
+    ) {
+      return;
+    }
+
+    const timerId = window.setTimeout(() => {
+      void OnlineSourcesService.PrefetchOnlineChapters(book.id, activeChapterPath).catch(() => {});
+    }, 1500);
+
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, [
+    book.id,
+    activeChapterPath,
+    chapterData,
+    isLoadingChapter,
+    chapterError,
+    batchProgress?.active,
+    isRefreshingPlaylist,
+    isAuthenticating,
+    translationRefreshKey,
+  ]);
+
+  // Cancel any active background pre-fetch when leaving the book or unmounting the reader
+  useEffect(() => {
+    return () => {
+      void OnlineSourcesService.CancelOnlinePrefetch(book.id).catch(() => {});
+    };
+  }, [book.id]);
+
   // Load playlist on mount or when book changes
   useEffect(() => {
     let cancelled = false;
@@ -711,6 +801,7 @@ export function OnlineNovelReader({
 
   const runBatchCache = async (targetPaths: string[]) => {
     if (targetPaths.length === 0) return;
+    void OnlineSourcesService.CancelOnlinePrefetch(book.id).catch(() => {});
     setIsBatchDialogOpen(false);
     lastBatchPathsRef.current = targetPaths;
     batchCancelRef.current = false;
@@ -799,6 +890,7 @@ export function OnlineNovelReader({
 
   const handleRefreshPlaylist = async () => {
     if (isRefreshingPlaylist) return;
+    void OnlineSourcesService.CancelOnlinePrefetch(book.id).catch(() => {});
     setIsRefreshingPlaylist(true);
     setPlaylistActionError(null);
     setPlaylistNeedsAuth(false);

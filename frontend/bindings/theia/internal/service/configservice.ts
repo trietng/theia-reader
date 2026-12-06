@@ -50,6 +50,13 @@ export function SetBrowserExecutablePath(path: string): $CancellablePromise<void
 }
 
 /**
+ * SetChapterPrefetchCount updates only the ChapterPrefetchCount setting in config.json.
+ */
+export function SetChapterPrefetchCount(count: number): $CancellablePromise<void> {
+    return $Call.ByID(1437428046, count);
+}
+
+/**
  * SetDarkMode updates only the DarkMode setting in config.json.
  */
 export function SetDarkMode(darkMode: boolean): $CancellablePromise<void> {

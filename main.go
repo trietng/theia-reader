@@ -73,6 +73,7 @@ func main() {
 	if err != nil {
 		fatal("failed to initialize online sources service", err)
 	}
+	defer onlineSourcesService.Close()
 
 	llmRuntimeService, err := service.NewLLMRuntimeServiceWithConfig(configService)
 	if err != nil {
@@ -160,6 +161,9 @@ func main() {
 		app.Event.Emit(name, data)
 	})
 	service.AttachFontEventEmitter(fontService, func(name string, data any) {
+		app.Event.Emit(name, data)
+	})
+	service.AttachOnlineSourcesEventEmitter(onlineSourcesService, func(name string, data any) {
 		app.Event.Emit(name, data)
 	})
 

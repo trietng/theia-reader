@@ -92,6 +92,7 @@ export interface ConfigData {
     "logLevel": string;
     "readingAppearance": ReadingAppearance;
     "browserExecutablePath": string;
+    "chapterPrefetchCount": number;
     "webSearchEngine": string;
     "llm": LLMConfig;
     "translation": TranslationConfig;

@@ -279,6 +279,58 @@
   color: #d47a5b;
 }
 
+.PrefetchPresetGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.PrefetchPresetBtn {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 0.25rem;
+  border: 1px solid rgba(217, 194, 186, 0.65);
+  background-color: #ffffff;
+  color: #24272a;
+  font-family: "Hanken Grotesk", sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.PrefetchPresetBtn:hover {
+  border-color: #8c4a32;
+  color: #8c4a32;
+}
+
+.PrefetchPresetBtnActive {
+  border-color: #8c4a32;
+  background-color: rgba(140, 74, 50, 0.12);
+  color: #8c4a32;
+  font-weight: 600;
+}
+
+:global([data-theme="dark"]) .PrefetchPresetBtn,
+:global(.dark) .PrefetchPresetBtn {
+  background-color: #141517;
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #dcd7ce;
+}
+
+:global([data-theme="dark"]) .PrefetchPresetBtn:hover,
+:global(.dark) .PrefetchPresetBtn:hover {
+  border-color: #d47a5b;
+  color: #d47a5b;
+}
+
+:global([data-theme="dark"]) .PrefetchPresetBtnActive,
+:global(.dark) .PrefetchPresetBtnActive {
+  border-color: #d47a5b;
+  background-color: rgba(212, 122, 91, 0.18);
+  color: #ffb59c;
+}
+
 .PathInputRow {
   display: flex;
   align-items: center;

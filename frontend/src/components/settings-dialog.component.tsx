@@ -156,6 +156,7 @@ export function SettingsDialog({
   const [browserExecutablePath, setBrowserExecutablePath] = useState("");
   const [savedBrowserPath, setSavedBrowserPath] = useState("");
   const [browserPathError, setBrowserPathError] = useState("");
+  const [chapterPrefetchCount, setChapterPrefetchCount] = useState(1);
   const [pluginRepos, setPluginRepos] = useState<string[]>([]);
   const [isLoadingRepos, setIsLoadingRepos] = useState(false);
   const [newRepoUrl, setNewRepoUrl] = useState("");
@@ -372,6 +373,9 @@ export function SettingsDialog({
         setBrowserExecutablePath(nextBrowserPath);
         setSavedBrowserPath(nextBrowserPath);
         setBrowserPathError("");
+        setChapterPrefetchCount(
+          typeof cfg.chapterPrefetchCount === "number" ? cfg.chapterPrefetchCount : 1,
+        );
       })
       .catch((err) => {
         logger.warn("settings", "Failed to load settings", err);
@@ -485,6 +489,13 @@ export function SettingsDialog({
     } catch (err) {
       setBrowserPathError(err instanceof Error ? err.message : String(err));
     }
+  };
+
+  const handleChapterPrefetchChange = (nextCount: number) => {
+    setChapterPrefetchCount(nextCount);
+    ConfigService.SetChapterPrefetchCount(nextCount).catch((err) => {
+      logger.warn("settings", "Failed to save chapter pre-fetch setting", err);
+    });
   };
 
   const handleBrowseBrowserExecutable = async () => {
@@ -1372,6 +1383,51 @@ export function SettingsDialog({
                       )}
                       {cliCheck?.error && <p className={styles.RuntimeError}>{cliCheck.error}</p>}
                       {installError && <p className={styles.RuntimeError}>{installError}</p>}
+                    </div>
+                  </div>
+
+                  {/* Chapter Pre-fetch (Lookahead) */}
+                  <div className={styles.RuntimeCard}>
+                    <div className={styles.RuntimeCardHeader}>
+                      <div>
+                        <p className={styles.SettingRowTitle}>Chapter Pre-fetch</p>
+                        <p className={styles.SettingRowSub}>
+                          Automatically download upcoming chapters in the background while reading
+                          an online novel.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div
+                      className={styles.PrefetchPresetGroup}
+                      role="radiogroup"
+                      aria-label="Chapter pre-fetch lookahead"
+                    >
+                      {(
+                        [
+                          { value: 0, label: "Off" },
+                          { value: 1, label: "1 chapter" },
+                          { value: 2, label: "2 chapters" },
+                          { value: 3, label: "3 chapters" },
+                          { value: 5, label: "5 chapters" },
+                        ] as const
+                      ).map((opt) => {
+                        const active = chapterPrefetchCount === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            className={`${styles.PrefetchPresetBtn} ${
+                              active ? styles.PrefetchPresetBtnActive : ""
+                            }`}
+                            onClick={() => handleChapterPrefetchChange(opt.value)}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 

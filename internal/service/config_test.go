@@ -310,3 +310,54 @@ func TestConfigService_LogLevelPersistenceAndListener(t *testing.T) {
 		t.Fatalf("expected persisted LogLevel \"debug\", got %q", got)
 	}
 }
+
+func TestConfigService_ChapterPrefetchCountPersistence(t *testing.T) {
+	tmpDir := t.TempDir()
+	cs, err := NewConfigServiceWithDir(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create ConfigService: %v", err)
+	}
+
+	if got := cs.GetConfigData().ChapterPrefetchCount; got != DefaultChapterPrefetchCount {
+		t.Fatalf("expected default ChapterPrefetchCount %d, got %d", DefaultChapterPrefetchCount, got)
+	}
+
+	// Explicitly disable (0) and verify 0 survives reopen (not reset to default 1).
+	if err := cs.SetChapterPrefetchCount(0); err != nil {
+		t.Fatalf("SetChapterPrefetchCount(0) failed: %v", err)
+	}
+	reopened, err := NewConfigServiceWithDir(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to reopen ConfigService: %v", err)
+	}
+	if got := reopened.GetConfigData().ChapterPrefetchCount; got != 0 {
+		t.Fatalf("expected persisted ChapterPrefetchCount 0, got %d", got)
+	}
+
+	// Clamping checks.
+	if err := reopened.SetChapterPrefetchCount(-5); err != nil {
+		t.Fatalf("SetChapterPrefetchCount(-5) failed: %v", err)
+	}
+	if got := reopened.GetConfigData().ChapterPrefetchCount; got != 0 {
+		t.Fatalf("expected clamped negative ChapterPrefetchCount 0, got %d", got)
+	}
+	if err := reopened.SetChapterPrefetchCount(99); err != nil {
+		t.Fatalf("SetChapterPrefetchCount(99) failed: %v", err)
+	}
+	if got := reopened.GetConfigData().ChapterPrefetchCount; got != MaxChapterPrefetchCount {
+		t.Fatalf("expected clamped high ChapterPrefetchCount %d, got %d", MaxChapterPrefetchCount, got)
+	}
+
+	// Legacy config.json without chapterPrefetchCount inherits default 1.
+	legacyDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(legacyDir, "config.json"), []byte(`{"version":"0.1.0","darkMode":true}`), 0644); err != nil {
+		t.Fatalf("failed to write legacy config: %v", err)
+	}
+	legacyCS, err := NewConfigServiceWithDir(legacyDir)
+	if err != nil {
+		t.Fatalf("failed to load legacy config: %v", err)
+	}
+	if got := legacyCS.GetConfigData().ChapterPrefetchCount; got != DefaultChapterPrefetchCount {
+		t.Fatalf("expected legacy config ChapterPrefetchCount %d, got %d", DefaultChapterPrefetchCount, got)
+	}
+}

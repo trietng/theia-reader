@@ -171,24 +171,53 @@ type OnlineNovelDetail struct {
 // OnlineSourcesService manages runtime dependencies (Node.js >= 22 and @lnreader/cli)
 // for online sources.
 type OnlineSourcesService struct {
-	mu                sync.Mutex
-	kvMu              sync.Mutex
-	authMu            sync.Mutex
-	novelLocksMu      sync.Mutex
-	novelLocks        map[string]*sync.Mutex
-	pluginLangsMu     sync.RWMutex
-	pluginLangs       map[string]string
-	lnreaderDir       string
-	db                *sql.DB
-	bookshelf         *BookshelfService
-	kv                *KVStore
-	configService     *ConfigService
-	httpClient        *http.Client
-	lookPath          func(file string) (string, error)
-	runNodeVersion    func(ctx context.Context, nodePath string) (string, error)
-	runNPMInstall     func(ctx context.Context, npmPath string, dir string, pkgs ...string) (string, error)
-	runNPMViewVersion func(ctx context.Context, npmPath string, pkg string) (string, error)
-	runCLI            func(ctx context.Context, nodePath string, cliPath string, args ...string) ([]byte, []byte, error)
+	mu                  sync.Mutex
+	kvMu                sync.Mutex
+	authMu              sync.Mutex
+	novelLocksMu        sync.Mutex
+	novelLocks          map[string]*sync.Mutex
+	pluginLangsMu       sync.RWMutex
+	pluginLangs         map[string]string
+	eventMu             sync.RWMutex
+	emitEvent           func(name string, data any)
+	prefetchMu          sync.Mutex
+	prefetchJobs        map[string]*chapterPrefetchJob
+	prefetchWG          sync.WaitGroup
+	inFlightChapters    map[string]*inFlightChapterFetch
+	pluginCooldowns     map[string]time.Time
+	pluginPrefetchGates map[string]chan struct{}
+	prefetchCooldownDur time.Duration
+	lnreaderDir         string
+	db                  *sql.DB
+	bookshelf           *BookshelfService
+	kv                  *KVStore
+	configService       *ConfigService
+	httpClient          *http.Client
+	lookPath            func(file string) (string, error)
+	runNodeVersion      func(ctx context.Context, nodePath string) (string, error)
+	runNPMInstall       func(ctx context.Context, npmPath string, dir string, pkgs ...string) (string, error)
+	runNPMViewVersion   func(ctx context.Context, npmPath string, pkg string) (string, error)
+	runCLI              func(ctx context.Context, nodePath string, cliPath string, args ...string) ([]byte, []byte, error)
+}
+
+// AttachOnlineSourcesEventEmitter registers a callback used to emit Wails runtime events
+// (such as background chapter pre-fetch updates) to the frontend.
+func AttachOnlineSourcesEventEmitter(s *OnlineSourcesService, emit func(name string, data any)) {
+	if s == nil {
+		return
+	}
+	s.eventMu.Lock()
+	s.emitEvent = emit
+	s.eventMu.Unlock()
+}
+
+func (s *OnlineSourcesService) emitOnlineEvent(name string, data any) {
+	s.eventMu.RLock()
+	fn := s.emitEvent
+	s.eventMu.RUnlock()
+	if fn != nil {
+		fn(name, data)
+	}
 }
 
 func getLNReaderDir() (string, error) {
@@ -263,17 +292,22 @@ func NewOnlineSourcesServiceWithDirAndDeps(lnreaderDir string, db *sql.DB, kv *K
 		}
 	}
 	return &OnlineSourcesService{
-		novelLocks:        make(map[string]*sync.Mutex),
-		lnreaderDir:       lnreaderDir,
-		db:                db,
-		kv:                kv,
-		configService:     config,
-		httpClient:        &http.Client{Timeout: 20 * time.Second},
-		lookPath:          exec.LookPath,
-		runNodeVersion:    defaultRunNodeVersion,
-		runNPMInstall:     defaultRunNPMInstall,
-		runNPMViewVersion: defaultRunNPMViewVersion,
-		runCLI:            defaultRunCLI(lnreaderDir),
+		novelLocks:          make(map[string]*sync.Mutex),
+		prefetchJobs:        make(map[string]*chapterPrefetchJob),
+		inFlightChapters:    make(map[string]*inFlightChapterFetch),
+		pluginCooldowns:     make(map[string]time.Time),
+		pluginPrefetchGates: make(map[string]chan struct{}),
+		prefetchCooldownDur: defaultPrefetchCooldown,
+		lnreaderDir:         lnreaderDir,
+		db:                  db,
+		kv:                  kv,
+		configService:       config,
+		httpClient:          &http.Client{Timeout: 20 * time.Second},
+		lookPath:            exec.LookPath,
+		runNodeVersion:      defaultRunNodeVersion,
+		runNPMInstall:       defaultRunNPMInstall,
+		runNPMViewVersion:   defaultRunNPMViewVersion,
+		runCLI:              defaultRunCLI(lnreaderDir),
 	}, nil
 }
 
@@ -878,7 +912,13 @@ func validateHTTPURL(raw string) (string, error) {
 	return trimmed, nil
 }
 
-func (s *OnlineSourcesService) execLNReaderCLIRaw(timeout time.Duration, subArgs ...string) ([]byte, []byte, error) {
+func (s *OnlineSourcesService) execLNReaderCLIRawContext(parent context.Context, timeout time.Duration, subArgs ...string) ([]byte, []byte, error) {
+	if parent == nil {
+		parent = context.Background()
+	}
+	if err := parent.Err(); err != nil {
+		return nil, nil, err
+	}
 	nodeRes, nodeErr := s.requireSupportedNode()
 	if nodeErr != nil {
 		return nil, nil, nodeErr
@@ -892,7 +932,7 @@ func (s *OnlineSourcesService) execLNReaderCLIRaw(timeout time.Duration, subArgs
 	fullArgs = append(fullArgs, "--home", s.lnreaderDir, "--quiet", "--no-input")
 	fullArgs = append(fullArgs, subArgs...)
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
 	subCmd := ""
@@ -906,11 +946,18 @@ func (s *OnlineSourcesService) execLNReaderCLIRaw(timeout time.Duration, subArgs
 	stdout, stderr, err := s.runCLI(ctx, nodeRes.ExecutablePath, cliPath, fullArgs...)
 	elapsed := time.Since(started).Round(time.Millisecond)
 	if err != nil {
-		slog.Default().With("component", "online").Warn("lnreader cli failed",
-			"cmd", subCmd,
-			"duration", elapsed.String(),
-			"err", err,
-		)
+		if parent.Err() != nil {
+			slog.Default().With("component", "online").Debug("lnreader cli cancelled",
+				"cmd", subCmd,
+				"duration", elapsed.String(),
+			)
+		} else {
+			slog.Default().With("component", "online").Warn("lnreader cli failed",
+				"cmd", subCmd,
+				"duration", elapsed.String(),
+				"err", err,
+			)
+		}
 	} else {
 		slog.Default().With("component", "online").Debug("lnreader cli ok",
 			"cmd", subCmd,
@@ -920,12 +967,23 @@ func (s *OnlineSourcesService) execLNReaderCLIRaw(timeout time.Duration, subArgs
 	return stdout, stderr, err
 }
 
-func (s *OnlineSourcesService) execLNReaderCLI(timeout time.Duration, subArgs ...string) ([]byte, error) {
-	stdout, stderr, err := s.execLNReaderCLIRaw(timeout, subArgs...)
+func (s *OnlineSourcesService) execLNReaderCLIRaw(timeout time.Duration, subArgs ...string) ([]byte, []byte, error) {
+	return s.execLNReaderCLIRawContext(context.Background(), timeout, subArgs...)
+}
+
+func (s *OnlineSourcesService) execLNReaderCLIContext(parent context.Context, timeout time.Duration, subArgs ...string) ([]byte, error) {
+	stdout, stderr, err := s.execLNReaderCLIRawContext(parent, timeout, subArgs...)
 	if err != nil {
+		if parent != nil && parent.Err() != nil {
+			return nil, parent.Err()
+		}
 		return nil, formatCLIError(stdout, stderr, err)
 	}
 	return bytes.TrimSpace(stdout), nil
+}
+
+func (s *OnlineSourcesService) execLNReaderCLI(timeout time.Duration, subArgs ...string) ([]byte, error) {
+	return s.execLNReaderCLIContext(context.Background(), timeout, subArgs...)
 }
 
 // ListOnlinePluginRepos lists configured LNReader plugin repository URLs.
@@ -1562,6 +1620,7 @@ func (s *OnlineSourcesService) AuthenticateOnlinePlugin(pluginID string) OnlineA
 	if msg == "" {
 		msg = fmt.Sprintf("Saved browser verification cookies for %s", id)
 	}
+	s.clearPluginPrefetchCooldown(id)
 	return OnlineAuthResult{
 		Success: true,
 		Message: msg,

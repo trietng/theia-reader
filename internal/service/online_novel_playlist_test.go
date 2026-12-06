@@ -13,7 +13,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -522,5 +525,367 @@ func TestCacheOnlineChaptersBatch(t *testing.T) {
 	}
 	if resAuth.ErrorCode != "NEEDS_AUTH" {
 		t.Fatalf("expected NEEDS_AUTH errorCode, got %+v", resAuth)
+	}
+}
+
+func TestOnlineChapterPrefetchLookaheadAndEvents(t *testing.T) {
+	bookshelf, svc, tmpDir := setupOnlineNovelTestEnv(t)
+	cfg, err := NewConfigServiceWithDir(filepath.Join(tmpDir, "cfg"))
+	if err != nil {
+		t.Fatalf("NewConfigServiceWithDir failed: %v", err)
+	}
+	svc.configService = cfg
+	t.Cleanup(svc.Close)
+
+	shelf, err := bookshelf.CreateBookshelf("Web Novels")
+	if err != nil {
+		t.Fatalf("CreateBookshelf failed: %v", err)
+	}
+	book, err := svc.ImportOnlineNovel(ImportOnlineNovelRequest{
+		ShelfID:   shelf.ID,
+		PluginID:  "royalroad",
+		NovelPath: "fiction/21220",
+		Title:     "Mother of Learning",
+		Author:    "nobody103",
+		Chapters: []OnlineChapter{
+			{Name: "Ch 1", Path: "ch/1", ChapterNumber: 1},
+			{Name: "Ch 2", Path: "ch/2", ChapterNumber: 2},
+			{Name: "Ch 3", Path: "ch/3", ChapterNumber: 3},
+			{Name: "Ch 4", Path: "ch/4", ChapterNumber: 4},
+		},
+	})
+	if err != nil {
+		t.Fatalf("ImportOnlineNovel failed: %v", err)
+	}
+
+	var fetchedMu sync.Mutex
+	var fetchedPaths []string
+	svc.runCLI = func(_ context.Context, _ string, _ string, args ...string) ([]byte, []byte, error) {
+		chPath := ""
+		for _, a := range args {
+			if strings.HasPrefix(a, "ch/") {
+				chPath = a
+				break
+			}
+		}
+		fetchedMu.Lock()
+		fetchedPaths = append(fetchedPaths, chPath)
+		fetchedMu.Unlock()
+		payload := map[string]any{
+			"chapter": map[string]any{"name": "Title " + chPath, "path": chPath},
+			"content": "<p>Body " + chPath + "</p>",
+		}
+		raw, _ := json.Marshal(payload)
+		return raw, nil, nil
+	}
+
+	var eventsMu sync.Mutex
+	var events []OnlineChapterCachedEvent
+	AttachOnlineSourcesEventEmitter(svc, func(name string, data any) {
+		if name != "online:chapter-cached" {
+			return
+		}
+		if ev, ok := data.(OnlineChapterCachedEvent); ok {
+			eventsMu.Lock()
+			events = append(events, ev)
+			eventsMu.Unlock()
+		}
+	})
+
+	// Open Ch 1 first so LastReadChapterPath is ch/1.
+	if _, err := svc.GetOnlineChapter(book.ID, "ch/1", false); err != nil {
+		t.Fatalf("GetOnlineChapter(ch/1) failed: %v", err)
+	}
+
+	// Default lookahead is 1: should pre-fetch only ch/2 and keep LastReadChapterPath == ch/1.
+	if err := svc.PrefetchOnlineChapters(book.ID, "ch/1"); err != nil {
+		t.Fatalf("PrefetchOnlineChapters failed: %v", err)
+	}
+	svc.prefetchWG.Wait()
+
+	pl, err := svc.GetOnlineNovelPlaylist(book.ID)
+	if err != nil {
+		t.Fatalf("GetOnlineNovelPlaylist failed: %v", err)
+	}
+	if pl.LastReadChapterPath != "ch/1" {
+		t.Fatalf("expected LastReadChapterPath to stay ch/1, got %q", pl.LastReadChapterPath)
+	}
+	if !pl.Chapters[1].Cached || pl.Chapters[2].Cached {
+		t.Fatalf("expected only ch/2 cached after lookahead=1, got cached=[%v,%v,%v,%v]",
+			pl.Chapters[0].Cached, pl.Chapters[1].Cached, pl.Chapters[2].Cached, pl.Chapters[3].Cached)
+	}
+	eventsMu.Lock()
+	if len(events) != 1 || events[0].ChapterPath != "ch/2" || !events[0].Cached || events[0].CachedCount != 2 {
+		t.Fatalf("unexpected chapter-cached events: %+v", events)
+	}
+	eventsMu.Unlock()
+
+	// Lookahead = 2 from ch/2 should cache ch/3 and ch/4.
+	if err := cfg.SetChapterPrefetchCount(2); err != nil {
+		t.Fatalf("SetChapterPrefetchCount(2) failed: %v", err)
+	}
+	if err := svc.PrefetchOnlineChapters(book.ID, "ch/2"); err != nil {
+		t.Fatalf("PrefetchOnlineChapters(ch/2) failed: %v", err)
+	}
+	svc.prefetchWG.Wait()
+
+	pl2, err := svc.GetOnlineNovelPlaylist(book.ID)
+	if err != nil {
+		t.Fatalf("GetOnlineNovelPlaylist failed: %v", err)
+	}
+	if pl2.CachedCount != 4 {
+		t.Fatalf("expected all 4 chapters cached, got %d", pl2.CachedCount)
+	}
+
+	// Lookahead = 0 should trigger zero CLI calls.
+	if err := cfg.SetChapterPrefetchCount(0); err != nil {
+		t.Fatalf("SetChapterPrefetchCount(0) failed: %v", err)
+	}
+	// Remove ch/4 cache file and verify prefetch does not re-fetch it when disabled.
+	ch4Abs, _ := resolveWithinDir(filepath.Dir(book.ResourceLink), pl2.Chapters[3].File)
+	_ = os.Remove(ch4Abs)
+	fetchedMu.Lock()
+	beforeCalls := len(fetchedPaths)
+	fetchedMu.Unlock()
+
+	if err := svc.PrefetchOnlineChapters(book.ID, "ch/3"); err != nil {
+		t.Fatalf("PrefetchOnlineChapters(disabled) failed: %v", err)
+	}
+	svc.prefetchWG.Wait()
+
+	fetchedMu.Lock()
+	afterCalls := len(fetchedPaths)
+	fetchedMu.Unlock()
+	if afterCalls != beforeCalls {
+		t.Fatalf("expected 0 CLI calls when prefetch count=0, got %d", afterCalls-beforeCalls)
+	}
+}
+
+func TestOnlineChapterPrefetchDeduplicationAndNonBlockingForeground(t *testing.T) {
+	bookshelf, svc, _ := setupOnlineNovelTestEnv(t)
+	t.Cleanup(svc.Close)
+
+	shelf, err := bookshelf.CreateBookshelf("Web Novels")
+	if err != nil {
+		t.Fatalf("CreateBookshelf failed: %v", err)
+	}
+	book, err := svc.ImportOnlineNovel(ImportOnlineNovelRequest{
+		ShelfID:   shelf.ID,
+		PluginID:  "royalroad",
+		NovelPath: "fiction/21220",
+		Title:     "Mother of Learning",
+		Chapters: []OnlineChapter{
+			{Name: "Ch 1", Path: "ch/1", ChapterNumber: 1},
+			{Name: "Ch 2", Path: "ch/2", ChapterNumber: 2},
+			{Name: "Ch 3", Path: "ch/3", ChapterNumber: 3},
+		},
+	})
+	if err != nil {
+		t.Fatalf("ImportOnlineNovel failed: %v", err)
+	}
+
+	ch2Started := make(chan struct{})
+	releaseCh2 := make(chan struct{})
+	var ch2Calls atomic.Int32
+
+	svc.runCLI = func(ctx context.Context, _ string, _ string, args ...string) ([]byte, []byte, error) {
+		chPath := ""
+		for _, a := range args {
+			if strings.HasPrefix(a, "ch/") {
+				chPath = a
+				break
+			}
+		}
+		if chPath == "ch/2" {
+			if ch2Calls.Add(1) == 1 {
+				close(ch2Started)
+			}
+			select {
+			case <-releaseCh2:
+			case <-ctx.Done():
+				return nil, nil, ctx.Err()
+			}
+		}
+		payload := map[string]any{
+			"chapter": map[string]any{"name": "Name " + chPath, "path": chPath},
+			"content": "<p>Content " + chPath + "</p>",
+		}
+		raw, _ := json.Marshal(payload)
+		return raw, nil, nil
+	}
+
+	// Cache ch/1 via foreground read.
+	if _, err := svc.GetOnlineChapter(book.ID, "ch/1", false); err != nil {
+		t.Fatalf("GetOnlineChapter(ch/1) failed: %v", err)
+	}
+
+	// Start background prefetch for ch/2 and wait until it is actively inside runCLI.
+	if err := svc.PrefetchOnlineChapters(book.ID, "ch/1"); err != nil {
+		t.Fatalf("PrefetchOnlineChapters failed: %v", err)
+	}
+	select {
+	case <-ch2Started:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for ch/2 prefetch to start")
+	}
+
+	// 1. Foreground read of cached ch/1 must NOT block on ch/2 prefetch.
+	ch1Done := make(chan error, 1)
+	go func() {
+		_, readErr := svc.GetOnlineChapter(book.ID, "ch/1", false)
+		ch1Done <- readErr
+	}()
+	select {
+	case readErr := <-ch1Done:
+		if readErr != nil {
+			t.Fatalf("foreground cached read failed: %v", readErr)
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatalf("foreground cached read blocked on background prefetch")
+	}
+
+	// 2. Foreground read of ch/2 joins/promotes the in-flight prefetch and invokes runCLI only once.
+	ch2ResultCh := make(chan OnlineChapterContent, 1)
+	ch2ErrCh := make(chan error, 1)
+	go func() {
+		res, readErr := svc.GetOnlineChapter(book.ID, "ch/2", false)
+		if readErr != nil {
+			ch2ErrCh <- readErr
+			return
+		}
+		ch2ResultCh <- res
+	}()
+
+	// Give foreground goroutine a moment to join & promote, then even cancelling prefetch must not abort it.
+	time.Sleep(40 * time.Millisecond)
+	svc.CancelOnlinePrefetch(book.ID)
+	close(releaseCh2)
+
+	select {
+	case readErr := <-ch2ErrCh:
+		t.Fatalf("promoted foreground read failed: %v", readErr)
+	case res := <-ch2ResultCh:
+		if res.ContentHTML != "<p>Content ch/2</p>" || !res.Cached {
+			t.Fatalf("unexpected promoted ch/2 content: %+v", res)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for promoted ch/2 read")
+	}
+
+	if got := ch2Calls.Load(); got != 1 {
+		t.Fatalf("expected ch/2 CLI to be called exactly once (deduplicated), got %d", got)
+	}
+
+	pl, err := svc.GetOnlineNovelPlaylist(book.ID)
+	if err != nil {
+		t.Fatalf("GetOnlineNovelPlaylist failed: %v", err)
+	}
+	if pl.LastReadChapterPath != "ch/2" {
+		t.Fatalf("expected LastReadChapterPath updated to ch/2 after promoted foreground read, got %q", pl.LastReadChapterPath)
+	}
+}
+
+func TestOnlineChapterPrefetchCancellationAndAuthCooldown(t *testing.T) {
+	bookshelf, svc, _ := setupOnlineNovelTestEnv(t)
+	t.Cleanup(svc.Close)
+
+	shelf, err := bookshelf.CreateBookshelf("Web Novels")
+	if err != nil {
+		t.Fatalf("CreateBookshelf failed: %v", err)
+	}
+	book, err := svc.ImportOnlineNovel(ImportOnlineNovelRequest{
+		ShelfID:   shelf.ID,
+		PluginID:  "royalroad",
+		NovelPath: "fiction/21220",
+		Title:     "Mother of Learning",
+		Chapters: []OnlineChapter{
+			{Name: "Ch 1", Path: "ch/1", ChapterNumber: 1},
+			{Name: "Ch 2", Path: "ch/2", ChapterNumber: 2},
+			{Name: "Ch 3", Path: "ch/3", ChapterNumber: 3},
+		},
+	})
+	if err != nil {
+		t.Fatalf("ImportOnlineNovel failed: %v", err)
+	}
+
+	// 1. Cancellation aborts in-flight background CLI context cleanly.
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	svc.runCLI = func(ctx context.Context, _ string, _ string, _ ...string) ([]byte, []byte, error) {
+		close(started)
+		<-ctx.Done()
+		close(cancelled)
+		return nil, nil, ctx.Err()
+	}
+
+	if err := svc.PrefetchOnlineChapters(book.ID, "ch/1"); err != nil {
+		t.Fatalf("PrefetchOnlineChapters failed: %v", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("prefetch did not start")
+	}
+	svc.CancelOnlinePrefetch(book.ID)
+	select {
+	case <-cancelled:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("prefetch CLI context was not cancelled")
+	}
+	svc.prefetchWG.Wait()
+
+	// 2. NEEDS_AUTH pauses prefetch for the plugin; foreground success clears cooldown.
+	var authCalls atomic.Int32
+	svc.runCLI = func(_ context.Context, _ string, _ string, _ ...string) ([]byte, []byte, error) {
+		authCalls.Add(1)
+		return []byte(`{"error":{"code":"NEEDS_AUTH","message":"Cloudflare verification required"}}`), nil, errors.New("exit status 1")
+	}
+	if err := svc.PrefetchOnlineChapters(book.ID, "ch/1"); err != nil {
+		t.Fatalf("PrefetchOnlineChapters(NEEDS_AUTH) failed: %v", err)
+	}
+	svc.prefetchWG.Wait()
+	if authCalls.Load() != 1 {
+		t.Fatalf("expected 1 CLI call hitting NEEDS_AUTH, got %d", authCalls.Load())
+	}
+
+	// While paused, another prefetch attempt should not call CLI.
+	if err := svc.PrefetchOnlineChapters(book.ID, "ch/1"); err != nil {
+		t.Fatalf("PrefetchOnlineChapters(paused) failed: %v", err)
+	}
+	svc.prefetchWG.Wait()
+	if authCalls.Load() != 1 {
+		t.Fatalf("expected plugin cooldown to skip CLI call, got %d calls", authCalls.Load())
+	}
+
+	// Successful foreground fetch clears cooldown so prefetch resumes.
+	svc.runCLI = func(_ context.Context, _ string, _ string, args ...string) ([]byte, []byte, error) {
+		chPath := "ch/1"
+		for _, a := range args {
+			if strings.HasPrefix(a, "ch/") {
+				chPath = a
+				break
+			}
+		}
+		payload := map[string]any{
+			"chapter": map[string]any{"name": "Recovered " + chPath, "path": chPath},
+			"content": "<p>Recovered " + chPath + "</p>",
+		}
+		raw, _ := json.Marshal(payload)
+		return raw, nil, nil
+	}
+	if _, err := svc.GetOnlineChapter(book.ID, "ch/1", false); err != nil {
+		t.Fatalf("foreground GetOnlineChapter(ch/1) failed: %v", err)
+	}
+	if err := svc.PrefetchOnlineChapters(book.ID, "ch/1"); err != nil {
+		t.Fatalf("PrefetchOnlineChapters(resumed) failed: %v", err)
+	}
+	svc.prefetchWG.Wait()
+
+	pl, err := svc.GetOnlineNovelPlaylist(book.ID)
+	if err != nil {
+		t.Fatalf("GetOnlineNovelPlaylist failed: %v", err)
+	}
+	if !pl.Chapters[1].Cached {
+		t.Fatalf("expected ch/2 to be cached after cooldown cleared")
 	}
 }

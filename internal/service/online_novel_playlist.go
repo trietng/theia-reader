@@ -2,12 +2,14 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,11 +21,42 @@ import (
 )
 
 const (
-	playlistFileName    = "playlist.json"
-	chaptersDirName     = "chapters"
-	playlistSchemaVer   = 1
-	maxCoverDownloadMiB = 15 << 20
+	playlistFileName        = "playlist.json"
+	chaptersDirName         = "chapters"
+	playlistSchemaVer       = 1
+	maxCoverDownloadMiB     = 15 << 20
+	defaultPrefetchCooldown = 10 * time.Minute
 )
+
+// OnlineChapterCachedEvent is emitted on "online:chapter-cached" when background pre-fetch
+// caches a chapter or marks it as stubbed.
+type OnlineChapterCachedEvent struct {
+	BookID             string `json:"bookId"`
+	ChapterPath        string `json:"chapterPath"`
+	Name               string `json:"name"`
+	Cached             bool   `json:"cached"`
+	Stubbed            bool   `json:"stubbed"`
+	CachedAt           int64  `json:"cachedAt"`
+	CachedCount        int    `json:"cachedCount"`
+	StubbedCount       int    `json:"stubbedCount"`
+	CachedStubbedCount int    `json:"cachedStubbedCount"`
+}
+
+type chapterPrefetchJob struct {
+	ctx      context.Context
+	cancel   context.CancelFunc
+	keepKeys map[string]bool
+}
+
+type inFlightChapterFetch struct {
+	key        string
+	done       chan struct{}
+	cancel     context.CancelFunc
+	foreground bool
+	cancelled  bool
+	content    OnlineChapterContent
+	err        error
+}
 
 // PlaylistChapter describes one chapter entry inside a novel's local playlist.json.
 type PlaylistChapter struct {
@@ -554,12 +587,15 @@ type cliReadSinglePayload struct {
 	Content    string `json:"content"`
 }
 
-func (s *OnlineSourcesService) fetchCLIReadChapter(pluginID string, novelPath string, chapterPath string, refresh bool) (string, string, error) {
+func (s *OnlineSourcesService) fetchCLIReadChapterContext(ctx context.Context, pluginID string, novelPath string, chapterPath string, refresh bool) (string, string, error) {
 	var fullHTML strings.Builder
 	chapterName := ""
 	offset := 0
 
 	for pageGuard := 0; pageGuard < 50; pageGuard++ {
+		if ctx != nil && ctx.Err() != nil {
+			return "", "", ctx.Err()
+		}
 		args := []string{"read", "-p", pluginID, novelPath, chapterPath, "--format", "html", "--json"}
 		if offset > 0 {
 			args = append(args, "--offset", strconv.Itoa(offset))
@@ -568,7 +604,7 @@ func (s *OnlineSourcesService) fetchCLIReadChapter(pluginID string, novelPath st
 			args = append([]string{"--refresh"}, args...)
 		}
 
-		out, err := s.execLNReaderCLI(45*time.Second, args...)
+		out, err := s.execLNReaderCLIContext(ctx, 45*time.Second, args...)
 		if err != nil {
 			return "", "", err
 		}
@@ -590,25 +626,102 @@ func (s *OnlineSourcesService) fetchCLIReadChapter(pluginID string, novelPath st
 	return chapterName, fullHTML.String(), nil
 }
 
-// GetOnlineChapter loads a chapter from local JSON cache or fetches it via `@lnreader/cli read`,
-// storing the result as a per-chapter JSON file and updating playlist.json.
-func (s *OnlineSourcesService) GetOnlineChapter(bookID string, chapterPath string, forceRefetch bool) (OnlineChapterContent, error) {
-	targetPath := strings.TrimSpace(chapterPath)
-	if targetPath == "" {
-		return OnlineChapterContent{}, errors.New("chapterPath is required")
-	}
+func chapterFlightKey(bookID, chapterPath string) string {
+	return bookID + "::" + chapterPath
+}
 
+func (s *OnlineSourcesService) pluginPrefetchGate(pluginID string) chan struct{} {
+	s.prefetchMu.Lock()
+	defer s.prefetchMu.Unlock()
+	if s.pluginPrefetchGates == nil {
+		s.pluginPrefetchGates = make(map[string]chan struct{})
+	}
+	gate, ok := s.pluginPrefetchGates[pluginID]
+	if !ok {
+		gate = make(chan struct{}, 1)
+		s.pluginPrefetchGates[pluginID] = gate
+	}
+	return gate
+}
+
+func (s *OnlineSourcesService) pausePluginPrefetch(pluginID string) {
+	if pluginID == "" {
+		return
+	}
+	s.prefetchMu.Lock()
+	defer s.prefetchMu.Unlock()
+	if s.pluginCooldowns == nil {
+		s.pluginCooldowns = make(map[string]time.Time)
+	}
+	dur := s.prefetchCooldownDur
+	if dur <= 0 {
+		dur = defaultPrefetchCooldown
+	}
+	s.pluginCooldowns[pluginID] = time.Now().Add(dur)
+}
+
+func (s *OnlineSourcesService) clearPluginPrefetchCooldown(pluginID string) {
+	if pluginID == "" {
+		return
+	}
+	s.prefetchMu.Lock()
+	delete(s.pluginCooldowns, pluginID)
+	s.prefetchMu.Unlock()
+}
+
+func (s *OnlineSourcesService) isPluginPrefetchPaused(pluginID string) bool {
+	if pluginID == "" {
+		return false
+	}
+	s.prefetchMu.Lock()
+	defer s.prefetchMu.Unlock()
+	until, ok := s.pluginCooldowns[pluginID]
+	if !ok {
+		return false
+	}
+	if time.Now().After(until) {
+		delete(s.pluginCooldowns, pluginID)
+		return false
+	}
+	return true
+}
+
+func (s *OnlineSourcesService) cancelBackgroundFlightIfNotKept(job *chapterPrefetchJob, flight *inFlightChapterFetch) {
+	s.prefetchMu.Lock()
+	defer s.prefetchMu.Unlock()
+	if flight.foreground {
+		return
+	}
+	if job != nil && job.keepKeys != nil && job.keepKeys[flight.key] {
+		return
+	}
+	flight.cancelled = true
+	if flight.cancel != nil {
+		flight.cancel()
+	}
+	if s.inFlightChapters[flight.key] == flight {
+		delete(s.inFlightChapters, flight.key)
+	}
+}
+
+func (s *OnlineSourcesService) persistFetchedChapter(
+	bookID string,
+	targetPath string,
+	fetchedName string,
+	contentHTML string,
+	updateLastRead bool,
+) (OnlineChapterContent, *OnlineChapterCachedEvent, error) {
 	mu := s.lockBook(bookID)
 	mu.Lock()
 	defer mu.Unlock()
 
 	novelDir, playlistPath, err := s.resolveNovelDirAndPlaylist(bookID)
 	if err != nil {
-		return OnlineChapterContent{}, err
+		return OnlineChapterContent{}, nil, err
 	}
 	pl, err := loadPlaylistFile(novelDir, playlistPath)
 	if err != nil {
-		return OnlineChapterContent{}, err
+		return OnlineChapterContent{}, nil, err
 	}
 
 	idx := -1
@@ -619,7 +732,7 @@ func (s *OnlineSourcesService) GetOnlineChapter(bookID string, chapterPath strin
 		}
 	}
 	if idx == -1 {
-		return OnlineChapterContent{}, fmt.Errorf("chapter %q not found in playlist", targetPath)
+		return OnlineChapterContent{}, nil, fmt.Errorf("chapter %q not found in playlist", targetPath)
 	}
 
 	entry := &pl.Chapters[idx]
@@ -628,88 +741,7 @@ func (s *OnlineSourcesService) GetOnlineChapter(bookID string, chapterPath strin
 	}
 	chapterAbsPath, err := resolveWithinDir(novelDir, entry.File)
 	if err != nil {
-		return OnlineChapterContent{}, err
-	}
-
-	// Serve from cache unless forceRefetch is requested. Cached stubbed chapters remain readable.
-	if !forceRefetch && fileExists(chapterAbsPath) {
-		raw, readErr := os.ReadFile(chapterAbsPath)
-		if readErr == nil {
-			var stored storedChapterFile
-			if unmarshalErr := json.Unmarshal(raw, &stored); unmarshalErr == nil {
-				pl.LastReadChapterPath = targetPath
-				_ = writeJSONAtomic(playlistPath, pl)
-				return OnlineChapterContent{
-					BookID:        pl.BookID,
-					PluginID:      pl.PluginID,
-					NovelPath:     pl.NovelPath,
-					Name:          firstNonEmpty(stored.Name, entry.Name),
-					Path:          targetPath,
-					ChapterNumber: entry.ChapterNumber,
-					ReleaseTime:   firstNonEmpty(stored.ReleaseTime, entry.ReleaseTime),
-					ContentHTML:   stored.ContentHTML,
-					Cached:        true,
-					Stubbed:       entry.Stubbed,
-					FetchedAt:     stored.FetchedAt,
-				}, nil
-			}
-		}
-	}
-
-	if entry.Stubbed && !forceRefetch {
-		return OnlineChapterContent{
-			BookID:        pl.BookID,
-			PluginID:      pl.PluginID,
-			NovelPath:     pl.NovelPath,
-			Name:          entry.Name,
-			Path:          targetPath,
-			ChapterNumber: entry.ChapterNumber,
-			ReleaseTime:   entry.ReleaseTime,
-			Cached:        false,
-			Stubbed:       true,
-			ErrorCode:     "CHAPTER_STUBBED",
-			Error:         "This chapter was removed from the source and is not cached locally.",
-		}, nil
-	}
-
-	fetchedName, contentHTML, fetchErr := s.fetchCLIReadChapter(pl.PluginID, pl.NovelPath, targetPath, forceRefetch)
-	if fetchErr != nil {
-		if ce, ok := extractCLIError(fetchErr); ok {
-			if ce.Code == "CHAPTER_NOT_FOUND" {
-				entry.Stubbed = true
-				entry.Cached = fileExists(chapterAbsPath)
-				_ = writeJSONAtomic(playlistPath, pl)
-				return OnlineChapterContent{
-					BookID:        pl.BookID,
-					PluginID:      pl.PluginID,
-					NovelPath:     pl.NovelPath,
-					Name:          entry.Name,
-					Path:          targetPath,
-					ChapterNumber: entry.ChapterNumber,
-					ReleaseTime:   entry.ReleaseTime,
-					Cached:        entry.Cached,
-					Stubbed:       true,
-					ErrorCode:     "CHAPTER_STUBBED",
-					Error:         ce.Message,
-					Hint:          ce.Hint,
-				}, nil
-			}
-			return OnlineChapterContent{
-				BookID:        pl.BookID,
-				PluginID:      pl.PluginID,
-				NovelPath:     pl.NovelPath,
-				Name:          entry.Name,
-				Path:          targetPath,
-				ChapterNumber: entry.ChapterNumber,
-				ReleaseTime:   entry.ReleaseTime,
-				Cached:        fileExists(chapterAbsPath),
-				Stubbed:       entry.Stubbed,
-				ErrorCode:     ce.Code,
-				Error:         ce.Message,
-				Hint:          ce.Hint,
-			}, nil
-		}
-		return OnlineChapterContent{}, fetchErr
+		return OnlineChapterContent{}, nil, err
 	}
 
 	now := time.Now().UnixMilli()
@@ -723,19 +755,22 @@ func (s *OnlineSourcesService) GetOnlineChapter(bookID string, chapterPath strin
 		FetchedAt:     now,
 	}
 	if err := writeJSONAtomic(chapterAbsPath, stored); err != nil {
-		return OnlineChapterContent{}, err
+		return OnlineChapterContent{}, nil, err
 	}
 
 	entry.Name = resolvedName
 	entry.Cached = true
 	entry.Stubbed = false
 	entry.CachedAt = now
-	pl.LastReadChapterPath = targetPath
+	if updateLastRead {
+		pl.LastReadChapterPath = targetPath
+	}
+	hydratePlaylistStats(novelDir, pl)
 	if err := writeJSONAtomic(playlistPath, pl); err != nil {
-		return OnlineChapterContent{}, err
+		return OnlineChapterContent{}, nil, err
 	}
 
-	return OnlineChapterContent{
+	content := OnlineChapterContent{
 		BookID:        pl.BookID,
 		PluginID:      pl.PluginID,
 		NovelPath:     pl.NovelPath,
@@ -747,7 +782,591 @@ func (s *OnlineSourcesService) GetOnlineChapter(bookID string, chapterPath strin
 		Cached:        true,
 		Stubbed:       false,
 		FetchedAt:     now,
-	}, nil
+	}
+	evt := &OnlineChapterCachedEvent{
+		BookID:             pl.BookID,
+		ChapterPath:        targetPath,
+		Name:               resolvedName,
+		Cached:             true,
+		Stubbed:            false,
+		CachedAt:           now,
+		CachedCount:        pl.CachedCount,
+		StubbedCount:       pl.StubbedCount,
+		CachedStubbedCount: pl.CachedStubbedCount,
+	}
+	return content, evt, nil
+}
+
+func (s *OnlineSourcesService) markChapterStubbed(
+	bookID string,
+	targetPath string,
+	errMsg string,
+	errHint string,
+) (OnlineChapterContent, *OnlineChapterCachedEvent, error) {
+	mu := s.lockBook(bookID)
+	mu.Lock()
+	defer mu.Unlock()
+
+	novelDir, playlistPath, err := s.resolveNovelDirAndPlaylist(bookID)
+	if err != nil {
+		return OnlineChapterContent{}, nil, err
+	}
+	pl, err := loadPlaylistFile(novelDir, playlistPath)
+	if err != nil {
+		return OnlineChapterContent{}, nil, err
+	}
+
+	idx := -1
+	for i := range pl.Chapters {
+		if pl.Chapters[i].Path == targetPath {
+			idx = i
+			break
+		}
+	}
+	if idx == -1 {
+		return OnlineChapterContent{}, nil, fmt.Errorf("chapter %q not found in playlist", targetPath)
+	}
+
+	entry := &pl.Chapters[idx]
+	if entry.File == "" {
+		entry.File = chapterCacheRelPath(targetPath)
+	}
+	cached := false
+	if chapterAbsPath, relErr := resolveWithinDir(novelDir, entry.File); relErr == nil {
+		cached = fileExists(chapterAbsPath)
+	}
+	entry.Stubbed = true
+	entry.Cached = cached
+	hydratePlaylistStats(novelDir, pl)
+	_ = writeJSONAtomic(playlistPath, pl)
+
+	content := OnlineChapterContent{
+		BookID:        pl.BookID,
+		PluginID:      pl.PluginID,
+		NovelPath:     pl.NovelPath,
+		Name:          entry.Name,
+		Path:          targetPath,
+		ChapterNumber: entry.ChapterNumber,
+		ReleaseTime:   entry.ReleaseTime,
+		Cached:        entry.Cached,
+		Stubbed:       true,
+		ErrorCode:     "CHAPTER_STUBBED",
+		Error:         errMsg,
+		Hint:          errHint,
+	}
+	evt := &OnlineChapterCachedEvent{
+		BookID:             pl.BookID,
+		ChapterPath:        targetPath,
+		Name:               entry.Name,
+		Cached:             entry.Cached,
+		Stubbed:            true,
+		CachedAt:           entry.CachedAt,
+		CachedCount:        pl.CachedCount,
+		StubbedCount:       pl.StubbedCount,
+		CachedStubbedCount: pl.CachedStubbedCount,
+	}
+	return content, evt, nil
+}
+
+func (s *OnlineSourcesService) updateLastReadChapter(bookID, targetPath string) {
+	mu := s.lockBook(bookID)
+	mu.Lock()
+	defer mu.Unlock()
+	novelDir, playlistPath, err := s.resolveNovelDirAndPlaylist(bookID)
+	if err != nil {
+		return
+	}
+	pl, err := loadPlaylistFile(novelDir, playlistPath)
+	if err != nil {
+		return
+	}
+	if pl.LastReadChapterPath != targetPath {
+		pl.LastReadChapterPath = targetPath
+		_ = writeJSONAtomic(playlistPath, pl)
+	}
+}
+
+type chapterLookupSnapshot struct {
+	bookID         string
+	pluginID       string
+	novelPath      string
+	entryName      string
+	entryNumber    float64
+	entryRelease   string
+	entryStubbed   bool
+	chapterAbsPath string
+	cachedContent  *OnlineChapterContent
+}
+
+func (s *OnlineSourcesService) inspectChapterForFetch(bookID, targetPath string, forceRefetch, updateLastRead bool) (chapterLookupSnapshot, error) {
+	mu := s.lockBook(bookID)
+	mu.Lock()
+	defer mu.Unlock()
+
+	novelDir, playlistPath, err := s.resolveNovelDirAndPlaylist(bookID)
+	if err != nil {
+		return chapterLookupSnapshot{}, err
+	}
+	pl, err := loadPlaylistFile(novelDir, playlistPath)
+	if err != nil {
+		return chapterLookupSnapshot{}, err
+	}
+
+	idx := -1
+	for i := range pl.Chapters {
+		if pl.Chapters[i].Path == targetPath {
+			idx = i
+			break
+		}
+	}
+	if idx == -1 {
+		return chapterLookupSnapshot{}, fmt.Errorf("chapter %q not found in playlist", targetPath)
+	}
+
+	entry := &pl.Chapters[idx]
+	if entry.File == "" {
+		entry.File = chapterCacheRelPath(targetPath)
+	}
+	chapterAbsPath, err := resolveWithinDir(novelDir, entry.File)
+	if err != nil {
+		return chapterLookupSnapshot{}, err
+	}
+
+	snap := chapterLookupSnapshot{
+		bookID:         pl.BookID,
+		pluginID:       pl.PluginID,
+		novelPath:      pl.NovelPath,
+		entryName:      entry.Name,
+		entryNumber:    entry.ChapterNumber,
+		entryRelease:   entry.ReleaseTime,
+		entryStubbed:   entry.Stubbed,
+		chapterAbsPath: chapterAbsPath,
+	}
+
+	// Serve from cache unless forceRefetch is requested. Cached stubbed chapters remain readable.
+	if !forceRefetch && fileExists(chapterAbsPath) {
+		raw, readErr := os.ReadFile(chapterAbsPath)
+		if readErr == nil {
+			var stored storedChapterFile
+			if unmarshalErr := json.Unmarshal(raw, &stored); unmarshalErr == nil {
+				if updateLastRead && pl.LastReadChapterPath != targetPath {
+					pl.LastReadChapterPath = targetPath
+					_ = writeJSONAtomic(playlistPath, pl)
+				}
+				snap.cachedContent = &OnlineChapterContent{
+					BookID:        pl.BookID,
+					PluginID:      pl.PluginID,
+					NovelPath:     pl.NovelPath,
+					Name:          firstNonEmpty(stored.Name, entry.Name),
+					Path:          targetPath,
+					ChapterNumber: entry.ChapterNumber,
+					ReleaseTime:   firstNonEmpty(stored.ReleaseTime, entry.ReleaseTime),
+					ContentHTML:   stored.ContentHTML,
+					Cached:        true,
+					Stubbed:       entry.Stubbed,
+					FetchedAt:     stored.FetchedAt,
+				}
+				return snap, nil
+			}
+		}
+	}
+
+	return snap, nil
+}
+
+// GetOnlineChapter loads a chapter from local JSON cache or fetches it via `@lnreader/cli read`,
+// storing the result as a per-chapter JSON file and updating playlist.json.
+func (s *OnlineSourcesService) GetOnlineChapter(bookID string, chapterPath string, forceRefetch bool) (OnlineChapterContent, error) {
+	targetPath := strings.TrimSpace(chapterPath)
+	if targetPath == "" {
+		return OnlineChapterContent{}, errors.New("chapterPath is required")
+	}
+
+	snap, err := s.inspectChapterForFetch(bookID, targetPath, forceRefetch, true)
+	if err != nil {
+		return OnlineChapterContent{}, err
+	}
+	if snap.cachedContent != nil {
+		return *snap.cachedContent, nil
+	}
+	if snap.entryStubbed && !forceRefetch {
+		return OnlineChapterContent{
+			BookID:        snap.bookID,
+			PluginID:      snap.pluginID,
+			NovelPath:     snap.novelPath,
+			Name:          snap.entryName,
+			Path:          targetPath,
+			ChapterNumber: snap.entryNumber,
+			ReleaseTime:   snap.entryRelease,
+			Cached:        false,
+			Stubbed:       true,
+			ErrorCode:     "CHAPTER_STUBBED",
+			Error:         "This chapter was removed from the source and is not cached locally.",
+		}, nil
+	}
+
+	flightKey := chapterFlightKey(bookID, targetPath)
+	var flight *inFlightChapterFetch
+
+	if !forceRefetch {
+		s.prefetchMu.Lock()
+		if s.inFlightChapters == nil {
+			s.inFlightChapters = make(map[string]*inFlightChapterFetch)
+		}
+		if existing, ok := s.inFlightChapters[flightKey]; ok && !existing.cancelled {
+			// Promote any active background pre-fetch for this chapter so it won't be cancelled.
+			existing.foreground = true
+			s.prefetchMu.Unlock()
+
+			<-existing.done
+			if existing.err == nil && existing.content.ErrorCode == "" && existing.content.Error == "" {
+				s.updateLastReadChapter(bookID, targetPath)
+				s.clearPluginPrefetchCooldown(snap.pluginID)
+			}
+			return existing.content, existing.err
+		}
+		flight = &inFlightChapterFetch{
+			key:        flightKey,
+			done:       make(chan struct{}),
+			foreground: true,
+		}
+		s.inFlightChapters[flightKey] = flight
+		s.prefetchMu.Unlock()
+	}
+
+	finishFlight := func(content OnlineChapterContent, fetchErr error) (OnlineChapterContent, error) {
+		if flight != nil {
+			flight.content = content
+			flight.err = fetchErr
+			s.prefetchMu.Lock()
+			if s.inFlightChapters[flightKey] == flight {
+				delete(s.inFlightChapters, flightKey)
+			}
+			s.prefetchMu.Unlock()
+			close(flight.done)
+		}
+		return content, fetchErr
+	}
+
+	fetchedName, contentHTML, fetchErr := s.fetchCLIReadChapterContext(context.Background(), snap.pluginID, snap.novelPath, targetPath, forceRefetch)
+	if fetchErr != nil {
+		if ce, ok := extractCLIError(fetchErr); ok {
+			if ce.Code == "CHAPTER_NOT_FOUND" {
+				content, _, markErr := s.markChapterStubbed(bookID, targetPath, ce.Message, ce.Hint)
+				if markErr != nil {
+					return finishFlight(OnlineChapterContent{}, markErr)
+				}
+				return finishFlight(content, nil)
+			}
+			return finishFlight(OnlineChapterContent{
+				BookID:        snap.bookID,
+				PluginID:      snap.pluginID,
+				NovelPath:     snap.novelPath,
+				Name:          snap.entryName,
+				Path:          targetPath,
+				ChapterNumber: snap.entryNumber,
+				ReleaseTime:   snap.entryRelease,
+				Cached:        fileExists(snap.chapterAbsPath),
+				Stubbed:       snap.entryStubbed,
+				ErrorCode:     ce.Code,
+				Error:         ce.Message,
+				Hint:          ce.Hint,
+			}, nil)
+		}
+		return finishFlight(OnlineChapterContent{}, fetchErr)
+	}
+
+	content, _, persistErr := s.persistFetchedChapter(bookID, targetPath, fetchedName, contentHTML, true)
+	if persistErr != nil {
+		return finishFlight(OnlineChapterContent{}, persistErr)
+	}
+	s.clearPluginPrefetchCooldown(snap.pluginID)
+	return finishFlight(content, nil)
+}
+
+// PrefetchOnlineChapters schedules silent background caching of the next N chapters after
+// activeChapterPath, where N is read from ConfigService.ChapterPrefetchCount (default 1, 0 = off).
+func (s *OnlineSourcesService) PrefetchOnlineChapters(bookID string, activeChapterPath string) error {
+	cleanBookID := strings.TrimSpace(bookID)
+	activePath := strings.TrimSpace(activeChapterPath)
+	if cleanBookID == "" || activePath == "" {
+		return nil
+	}
+
+	lookahead := DefaultChapterPrefetchCount
+	if s.configService != nil {
+		lookahead = NormalizeChapterPrefetchCount(s.configService.GetConfigData().ChapterPrefetchCount)
+	}
+	if lookahead <= 0 {
+		s.CancelOnlinePrefetch(cleanBookID)
+		return nil
+	}
+
+	mu := s.lockBook(cleanBookID)
+	mu.Lock()
+	novelDir, playlistPath, err := s.resolveNovelDirAndPlaylist(cleanBookID)
+	if err != nil {
+		mu.Unlock()
+		return nil
+	}
+	pl, err := loadPlaylistFile(novelDir, playlistPath)
+	if err != nil {
+		mu.Unlock()
+		return nil
+	}
+
+	activeIdx := -1
+	for i := range pl.Chapters {
+		if pl.Chapters[i].Path == activePath {
+			activeIdx = i
+			break
+		}
+	}
+	if activeIdx < 0 {
+		mu.Unlock()
+		s.CancelOnlinePrefetch(cleanBookID)
+		return nil
+	}
+
+	pluginID := pl.PluginID
+	targets := make([]string, 0, lookahead)
+	for i := activeIdx + 1; i < len(pl.Chapters) && i <= activeIdx+lookahead; i++ {
+		ch := pl.Chapters[i]
+		p := strings.TrimSpace(ch.Path)
+		if p == "" || ch.Cached || ch.Stubbed {
+			continue
+		}
+		targets = append(targets, p)
+	}
+	mu.Unlock()
+
+	if len(targets) == 0 || s.isPluginPrefetchPaused(pluginID) {
+		s.CancelOnlinePrefetch(cleanBookID)
+		return nil
+	}
+
+	keepKeys := make(map[string]bool, len(targets))
+	for _, p := range targets {
+		keepKeys[chapterFlightKey(cleanBookID, p)] = true
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	job := &chapterPrefetchJob{
+		ctx:    ctx,
+		cancel: cancel,
+	}
+
+	s.prefetchMu.Lock()
+	if s.prefetchJobs == nil {
+		s.prefetchJobs = make(map[string]*chapterPrefetchJob)
+	}
+	if prev, ok := s.prefetchJobs[cleanBookID]; ok && prev != nil {
+		prev.keepKeys = keepKeys
+		prev.cancel()
+	}
+	s.prefetchJobs[cleanBookID] = job
+	s.prefetchWG.Add(1)
+	s.prefetchMu.Unlock()
+
+	go s.runChapterPrefetchJob(job, cleanBookID, pluginID, targets)
+	return nil
+}
+
+// CancelOnlinePrefetch cancels any active background pre-fetch worker for bookID.
+// Chapters already promoted to foreground reads are left to complete undisturbed.
+func (s *OnlineSourcesService) CancelOnlinePrefetch(bookID string) {
+	cleanBookID := strings.TrimSpace(bookID)
+	if cleanBookID == "" {
+		return
+	}
+	s.prefetchMu.Lock()
+	if prev, ok := s.prefetchJobs[cleanBookID]; ok && prev != nil {
+		prev.keepKeys = nil
+		prev.cancel()
+		delete(s.prefetchJobs, cleanBookID)
+	}
+	s.prefetchMu.Unlock()
+}
+
+// Close cancels all active background chapter pre-fetch jobs and waits for them to exit.
+func (s *OnlineSourcesService) Close() {
+	s.prefetchMu.Lock()
+	for id, job := range s.prefetchJobs {
+		if job != nil {
+			job.keepKeys = nil
+			job.cancel()
+		}
+		delete(s.prefetchJobs, id)
+	}
+	s.prefetchMu.Unlock()
+	s.prefetchWG.Wait()
+}
+
+func (s *OnlineSourcesService) runChapterPrefetchJob(job *chapterPrefetchJob, bookID string, pluginID string, targets []string) {
+	defer s.prefetchWG.Done()
+	defer func() {
+		job.cancel()
+		s.prefetchMu.Lock()
+		if s.prefetchJobs[bookID] == job {
+			delete(s.prefetchJobs, bookID)
+		}
+		s.prefetchMu.Unlock()
+	}()
+
+	gate := s.pluginPrefetchGate(pluginID)
+
+	for _, chPath := range targets {
+		if job.ctx.Err() != nil || s.isPluginPrefetchPaused(pluginID) {
+			return
+		}
+
+		select {
+		case gate <- struct{}{}:
+		case <-job.ctx.Done():
+			return
+		}
+
+		stop := s.prefetchSingleChapter(job, bookID, chPath)
+		<-gate
+		if stop {
+			return
+		}
+	}
+}
+
+func (s *OnlineSourcesService) prefetchSingleChapter(job *chapterPrefetchJob, bookID string, targetPath string) bool {
+	if job.ctx.Err() != nil {
+		return true
+	}
+
+	snap, err := s.inspectChapterForFetch(bookID, targetPath, false, false)
+	if err != nil {
+		slog.Default().With("component", "online").Debug("prefetch inspect skipped",
+			"bookId", bookID,
+			"chapterPath", targetPath,
+			"err", err,
+		)
+		return false
+	}
+	if snap.cachedContent != nil || snap.entryStubbed {
+		return false
+	}
+	if s.isPluginPrefetchPaused(snap.pluginID) {
+		return true
+	}
+
+	flightKey := chapterFlightKey(bookID, targetPath)
+
+	s.prefetchMu.Lock()
+	if s.inFlightChapters == nil {
+		s.inFlightChapters = make(map[string]*inFlightChapterFetch)
+	}
+	if existing, ok := s.inFlightChapters[flightKey]; ok && !existing.cancelled {
+		s.prefetchMu.Unlock()
+		select {
+		case <-existing.done:
+			if existing.err != nil || existing.content.ErrorCode == "NEEDS_AUTH" || existing.content.ErrorCode == "BUDGET_EXCEEDED" {
+				return true
+			}
+			return false
+		case <-job.ctx.Done():
+			return true
+		}
+	}
+
+	fetchCtx, fetchCancel := context.WithCancel(context.Background())
+	flight := &inFlightChapterFetch{
+		key:        flightKey,
+		done:       make(chan struct{}),
+		cancel:     fetchCancel,
+		foreground: false,
+	}
+	s.inFlightChapters[flightKey] = flight
+	s.prefetchMu.Unlock()
+
+	defer fetchCancel()
+
+	// Bridge job cancellation to this background fetch unless promoted to foreground or kept by a newer window.
+	go func() {
+		select {
+		case <-job.ctx.Done():
+			s.cancelBackgroundFlightIfNotKept(job, flight)
+		case <-flight.done:
+		}
+	}()
+
+	finishFlight := func(content OnlineChapterContent, fetchErr error) {
+		flight.content = content
+		flight.err = fetchErr
+		s.prefetchMu.Lock()
+		if s.inFlightChapters[flightKey] == flight {
+			delete(s.inFlightChapters, flightKey)
+		}
+		s.prefetchMu.Unlock()
+		close(flight.done)
+	}
+
+	fetchedName, contentHTML, fetchErr := s.fetchCLIReadChapterContext(fetchCtx, snap.pluginID, snap.novelPath, targetPath, false)
+	if fetchErr != nil {
+		if fetchCtx.Err() != nil {
+			finishFlight(OnlineChapterContent{}, fetchErr)
+			return true
+		}
+		if ce, ok := extractCLIError(fetchErr); ok {
+			if ce.Code == "CHAPTER_NOT_FOUND" {
+				content, evt, markErr := s.markChapterStubbed(bookID, targetPath, ce.Message, ce.Hint)
+				finishFlight(content, markErr)
+				if evt != nil {
+					s.emitOnlineEvent("online:chapter-cached", *evt)
+				}
+				return false
+			}
+			if ce.Code == "NEEDS_AUTH" || ce.Code == "BUDGET_EXCEEDED" {
+				s.pausePluginPrefetch(snap.pluginID)
+				slog.Default().With("component", "online").Info("pausing chapter prefetch for plugin",
+					"pluginId", snap.pluginID,
+					"code", ce.Code,
+				)
+			}
+			finishFlight(OnlineChapterContent{
+				BookID:        snap.bookID,
+				PluginID:      snap.pluginID,
+				NovelPath:     snap.novelPath,
+				Name:          snap.entryName,
+				Path:          targetPath,
+				ChapterNumber: snap.entryNumber,
+				ReleaseTime:   snap.entryRelease,
+				Cached:        fileExists(snap.chapterAbsPath),
+				Stubbed:       snap.entryStubbed,
+				ErrorCode:     ce.Code,
+				Error:         ce.Message,
+				Hint:          ce.Hint,
+			}, nil)
+			return true
+		}
+		slog.Default().With("component", "online").Debug("chapter prefetch failed",
+			"bookId", bookID,
+			"chapterPath", targetPath,
+			"err", fetchErr,
+		)
+		finishFlight(OnlineChapterContent{}, fetchErr)
+		return true
+	}
+
+	content, evt, persistErr := s.persistFetchedChapter(bookID, targetPath, fetchedName, contentHTML, false)
+	finishFlight(content, persistErr)
+	if persistErr != nil {
+		slog.Default().With("component", "online").Warn("chapter prefetch persist failed",
+			"bookId", bookID,
+			"chapterPath", targetPath,
+			"err", persistErr,
+		)
+		return true
+	}
+	if evt != nil {
+		s.emitOnlineEvent("online:chapter-cached", *evt)
+	}
+	return false
 }
 
 // RefreshOnlineNovelPlaylist re-fetches the entire chapter list from the source plugin,
@@ -945,6 +1564,7 @@ type cliReadRangePayload struct {
 // CacheOnlineChaptersBatch fetches uncached chapters in chapterPaths using `@lnreader/cli read --from ... --to ...`
 // and stores them into local per-chapter JSON cache files, updating playlist.json.
 func (s *OnlineSourcesService) CacheOnlineChaptersBatch(bookID string, chapterPaths []string) (BatchCacheChaptersResult, error) {
+	s.CancelOnlinePrefetch(bookID)
 	mu := s.lockBook(bookID)
 	mu.Lock()
 	defer mu.Unlock()
